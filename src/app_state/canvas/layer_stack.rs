@@ -46,8 +46,8 @@ impl LayerStack {
         &self.layers
     }
 
-    pub fn selected_id(&self) -> &Option<LayerId> {
-        &self.selected_id
+    pub fn selected_id(&self) -> Option<&LayerId> {
+        self.selected_id.as_ref()
     }
 
     pub fn layers_iter_mut(&mut self) -> IterMut<'_, Layer> {
