@@ -4,7 +4,9 @@ use crate::app_state::canvas::canvas_pos::CanvasPos;
 use crate::app_state::canvas::layer::{Layer, LayerId, TILE_SIZE, TileCoord};
 use crate::gpu::CanvasGpu;
 use crate::utils::dimensions::DimensionsPxNonzero;
-use tiny_skia::{Color, LineCap, LineJoin, Paint, PathBuilder, Stroke, Transform};
+use tiny_skia::{
+    BlendMode, Color, LineCap, LineJoin, Paint, PathBuilder, Shader, Stroke, Transform,
+};
 
 pub const STAGING_LAYER_ID: LayerId = LayerId(-1);
 
@@ -86,9 +88,12 @@ impl StagingLayer {
             raw_color[3].clamp(0.0, 1.0),
         )
         .expect("Color values should be clamped properly");
-        let mut paint = Paint::default();
-        paint.set_color(converted_color);
-        paint.anti_alias = tool_settings.anti_alias;
+        let paint = Paint {
+            shader: Shader::SolidColor(converted_color),
+            anti_alias: tool_settings.anti_alias,
+            blend_mode: BlendMode::Source,
+            ..Paint::default()
+        };
 
         // Determine the bounding box of affected tiles.
         let half_thickness = (tool_settings.stroke_width as f32 * 0.5).ceil() as i32 + 1;
