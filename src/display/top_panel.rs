@@ -37,7 +37,7 @@ impl TopPanel {
             let old_zoom_log = zoom_log;
             ui.add(
                 DragValue::new(&mut zoom_log)
-                    .min_size(vec2(60.0, 0.0))
+                    .min_size(vec2(66.0, 0.0))
                     .clip_text(true)
                     .range(MIN_ZOOM.log2()..=MAX_ZOOM.log2())
                     .speed(0.015)
