@@ -50,25 +50,7 @@ impl Layer {
         id: LayerId,
         color: Color,
     ) -> Self {
-        let dimensions = dimensions.clamp_max_values(MAX_CANVAS_WIDTH, MAX_CANVAS_HEIGHT);
-
-        let created_layer = Self {
-            free_layer_gpu_resources_tx: canvas_gpu.layers().free_layer_gpu_resources_tx(),
-            tiles: HashMap::new(),
-            default_color: color,
-            dimensions,
-            dirty: false,
-            dirty_tiles: HashSet::new(),
-            id,
-            name,
-            enabled: true,
-        };
-
-        canvas_gpu
-            .layers()
-            .add_layer(dimensions, id, &created_layer.buffer_as_bytes());
-
-        created_layer
+        Self::new_from_tiles(canvas_gpu, dimensions, name, id, HashMap::new(), color)
     }
 
     /// Creates a new layer from a set of pre-existing tiles.
@@ -82,7 +64,9 @@ impl Layer {
         tiles: HashMap<TileCoord, Pixmap>,
         uninitialized_color: Color,
     ) -> Self {
-        Self {
+        let dimensions = dimensions.clamp_max_values(MAX_CANVAS_WIDTH, MAX_CANVAS_HEIGHT);
+
+        let created_layer = Self {
             free_layer_gpu_resources_tx: canvas_gpu.layers().free_layer_gpu_resources_tx(),
             tiles,
             default_color: uninitialized_color,
@@ -92,7 +76,13 @@ impl Layer {
             id,
             name,
             enabled: true,
-        }
+        };
+
+        canvas_gpu
+            .layers()
+            .add_layer(dimensions, id, &created_layer.buffer_as_bytes());
+
+        created_layer
     }
 
     pub fn id(&self) -> &LayerId {
