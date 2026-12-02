@@ -200,36 +200,43 @@ impl CanvasPanel {
             let relative_pos = cursor_pos - rect.min;
             let pos_px = CanvasPos::from_panel_pos(relative_pos, rect, app_state);
 
-            match app_state.selected_tool {
-                Tool::Paintbrush => {
-                    app_state.canvas.staging_layer_mut().stroke_paintbrush(
-                        pos_px,
-                        self.last_drag_pos.unwrap_or(pos_px),
-                        &app_state.tool_settings,
-                        // Use the background color if right click is down and the foreground color otherwise.
-                        secondary_down,
-                    );
-                }
-                Tool::Eraser => {
-                    app_state.canvas.layer_stack_mut().stroke_eraser(
-                        pos_px,
-                        self.last_drag_pos.unwrap_or(pos_px),
-                        &app_state.tool_settings,
-                    );
-                }
-                Tool::ColorPicker => {
-                    let picked_color = app_state.canvas.layer_stack().get_color_at_pos(pos_px);
-                    if let Some(picked_color) = picked_color {
-                        if secondary_down {
-                            app_state.tool_settings.background_color = picked_color;
-                        } else {
-                            app_state.tool_settings.foreground_color = picked_color;
-                        }
+            // Ignore repeated drag events over the same pixel.
+            let skip_stroke = self
+                .last_drag_pos
+                .is_some_and(|last_drag_pos| last_drag_pos == pos_px);
+
+            if !skip_stroke {
+                match app_state.selected_tool {
+                    Tool::Paintbrush => {
+                        app_state.canvas.staging_layer_mut().stroke_paintbrush(
+                            pos_px,
+                            self.last_drag_pos.unwrap_or(pos_px),
+                            &app_state.tool_settings,
+                            // Use the background color if right click is down and the foreground color otherwise.
+                            secondary_down,
+                        );
                     }
-                    app_state.selected_tool = app_state.prev_selected_tool;
-                    app_state.prev_selected_tool = Tool::ColorPicker;
+                    Tool::Eraser => {
+                        app_state.canvas.layer_stack_mut().stroke_eraser(
+                            pos_px,
+                            self.last_drag_pos.unwrap_or(pos_px),
+                            &app_state.tool_settings,
+                        );
+                    }
+                    Tool::ColorPicker => {
+                        let picked_color = app_state.canvas.layer_stack().get_color_at_pos(pos_px);
+                        if let Some(picked_color) = picked_color {
+                            if secondary_down {
+                                app_state.tool_settings.background_color = picked_color;
+                            } else {
+                                app_state.tool_settings.foreground_color = picked_color;
+                            }
+                        }
+                        app_state.selected_tool = app_state.prev_selected_tool;
+                        app_state.prev_selected_tool = Tool::ColorPicker;
+                    }
+                    _ => todo!(),
                 }
-                _ => todo!(),
             }
 
             self.last_drag_pos = Some(pos_px);
