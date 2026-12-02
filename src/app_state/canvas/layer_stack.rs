@@ -1,11 +1,15 @@
+use crate::app_state::ToolSettings;
+use crate::app_state::canvas::canvas_pos::CanvasPos;
 use crate::app_state::canvas::layer::{Layer, LayerId, TileCoord};
+use crate::app_state::canvas::staging_layer::StagingLayer;
 use crate::app_state::canvas::{LayerInitialPixels, MoveLayerDirection};
 use crate::gpu::CanvasGpu;
 use crate::utils::dimensions::DimensionsPxNonzero;
+use egui::Rgba;
 use egui_dnd::DragDropResponse;
 use std::collections::HashMap;
 use std::slice::IterMut;
-use tiny_skia::{Color, Pixmap};
+use tiny_skia::{Color, LineCap, LineJoin, PathBuilder, Pixmap, Stroke};
 
 pub struct LayerStack {
     dimensions: DimensionsPxNonzero,
@@ -326,5 +330,36 @@ impl LayerStack {
             out_a,
         )
         .expect("Outputs should be in 0..=1 because inputs are in 0..=1")
+    }
+
+    // The eraser needs to draw directly onto the active layer so that it can replace with transparency.
+    pub fn stroke_eraser(
+        &mut self,
+        pos1: CanvasPos,
+        pos2: CanvasPos,
+        tool_settings: &ToolSettings,
+    ) {
+        let Some(selected_layer) = self.selected_layer_mut() else {
+            return;
+        };
+
+        let (x1, y1) = StagingLayer::center_coords_in_pixel(pos1);
+        let (x2, y2) = StagingLayer::center_coords_in_pixel(pos2);
+
+        let mut pb = PathBuilder::new();
+        pb.move_to(x1, y1);
+        pb.line_to(x2, y2);
+        let Some(path) = pb.finish() else {
+            return;
+        };
+
+        let stroke = Stroke {
+            width: tool_settings.stroke_width as f32,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Stroke::default()
+        };
+
+        selected_layer.stroke_path(&path, &stroke, tool_settings, Rgba::TRANSPARENT, pos1, pos2);
     }
 }

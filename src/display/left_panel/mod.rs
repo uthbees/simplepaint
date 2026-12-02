@@ -1,8 +1,8 @@
 mod colors;
 
-use crate::app_state::AppState;
+use crate::app_state::{AppState, Tool};
 use crate::display::left_panel::colors::ColorControls;
-use egui::{Panel, RichText, Ui};
+use egui::{Button, Panel, RichText, Ui};
 
 pub struct LeftPanel {}
 
@@ -32,7 +32,22 @@ impl LeftPanel {
 
         ui.add_space(8.0);
         ui.label(RichText::new("Tool").strong());
-        ui.label("Paintbrush");
+
+        let response = ui.add_enabled(
+            app_state.selected_tool != Tool::Paintbrush,
+            Button::new("Paintbrush"),
+        );
+        if response.clicked() {
+            app_state.selected_tool = Tool::Paintbrush;
+        }
+
+        let response = ui.add_enabled(
+            app_state.selected_tool != Tool::Eraser,
+            Button::new("Eraser"),
+        );
+        if response.clicked() {
+            app_state.selected_tool = Tool::Eraser;
+        }
 
         ui.separator();
 

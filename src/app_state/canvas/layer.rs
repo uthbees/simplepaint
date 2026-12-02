@@ -1,11 +1,14 @@
-use crate::app_state::{MAX_CANVAS_HEIGHT, MAX_CANVAS_WIDTH};
+use crate::app_state::canvas::canvas_edge_masks::CanvasEdgeMasks;
+use crate::app_state::canvas::canvas_pos::CanvasPos;
+use crate::app_state::{MAX_CANVAS_HEIGHT, MAX_CANVAS_WIDTH, ToolSettings};
 use crate::gpu::CanvasGpu;
 use crate::utils::dimensions::DimensionsPxNonzero;
+use egui::Rgba;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Add;
 use std::sync::mpsc::Sender;
-use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{BlendMode, Color, Paint, Path, Pixmap, PixmapPaint, Shader, Stroke, Transform};
 
 /// Side length of every square tile, in pixels.
 pub const TILE_SIZE: u32 = 256;
@@ -337,6 +340,91 @@ impl Layer {
         TileCoord {
             x: canvas_x.div_euclid(tile_size),
             y: canvas_y.div_euclid(tile_size),
+        }
+    }
+
+    /// Strokes a path with the specified tool settings and color.
+    ///
+    /// The stroke is run with offset on each tile in the specified bounding box so that
+    /// only tiles that are modified or nearby are marked as dirty.
+    pub fn stroke_path(
+        &mut self,
+        path: &Path,
+        stroke: &Stroke,
+        tool_settings: &ToolSettings,
+        raw_color: Rgba,
+        bounding_box_corner_1: CanvasPos,
+        bounding_box_corner_2: CanvasPos,
+    ) {
+        let converted_color: Color = Color::from_rgba(
+            raw_color[0].clamp(0.0, 1.0),
+            raw_color[1].clamp(0.0, 1.0),
+            raw_color[2].clamp(0.0, 1.0),
+            raw_color[3].clamp(0.0, 1.0),
+        )
+        .expect("Color values should be clamped properly");
+        let paint = Paint {
+            shader: Shader::SolidColor(converted_color),
+            anti_alias: tool_settings.anti_alias,
+            blend_mode: BlendMode::Source,
+            ..Paint::default()
+        };
+
+        // Determine the bounding box of affected tiles.
+        let half_thickness = (tool_settings.stroke_width as f32 * 0.5).ceil() as i32 + 1;
+        let min_x = bounding_box_corner_1.x.min(bounding_box_corner_2.x) - half_thickness;
+        let min_y = bounding_box_corner_1.y.min(bounding_box_corner_2.y) - half_thickness;
+        let max_x = bounding_box_corner_1.x.max(bounding_box_corner_2.x) + half_thickness;
+        let max_y = bounding_box_corner_1.y.max(bounding_box_corner_2.y) + half_thickness;
+
+        let tile_size = TILE_SIZE.cast_signed();
+        let tile_min_x = min_x.div_euclid(tile_size);
+        let tile_min_y = min_y.div_euclid(tile_size);
+        let tile_max_x = max_x.div_euclid(tile_size);
+        let tile_max_y = max_y.div_euclid(tile_size);
+
+        let mut masks = CanvasEdgeMasks::new(self.dimensions);
+
+        let first_invalid_canvas_x = self.dimensions.width().cast_signed();
+        let first_invalid_canvas_y = self.dimensions.height().cast_signed();
+
+        // Rasterize the stroke onto each affected tile individually.
+        for tile_y in tile_min_y..=tile_max_y {
+            for tile_x in tile_min_x..=tile_max_x {
+                let Some(tile) = self.get_tile_mut(TileCoord {
+                    x: tile_x,
+                    y: tile_y,
+                }) else {
+                    continue;
+                };
+
+                // Translate from canvas coordinates to tile coordinates: the tile's world origin is
+                // (tx * TILE_SIZE, ty * TILE_SIZE), so we shift the path by the negative of that.
+                let tile_world_origin = CanvasPos {
+                    x: tile_x * tile_size,
+                    y: tile_y * tile_size,
+                };
+                let transform = Transform::from_translate(
+                    -tile_world_origin.x as f32,
+                    -tile_world_origin.y as f32,
+                );
+
+                let on_right_edge = (tile_world_origin.x + tile_size - 1) >= first_invalid_canvas_x;
+                let on_bottom_edge =
+                    (tile_world_origin.y + tile_size - 1) >= first_invalid_canvas_y;
+
+                let mask = if on_right_edge && on_bottom_edge {
+                    Some(masks.bottom_right())
+                } else if on_right_edge {
+                    Some(masks.right())
+                } else if on_bottom_edge {
+                    Some(masks.bottom())
+                } else {
+                    None
+                };
+
+                tile.stroke_path(path, &paint, stroke, transform, mask);
+            }
         }
     }
 }

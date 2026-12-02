@@ -1,5 +1,5 @@
 use crate::app_state::canvas::canvas_pos::CanvasPos;
-use crate::app_state::{AppState, MAX_ZOOM, MIN_ZOOM};
+use crate::app_state::{AppState, MAX_ZOOM, MIN_ZOOM, Tool};
 use crate::display::scrollbar::{
     SCROLLBAR_TRACK_COLOR, SCROLLBAR_TRACK_SIZE_PT, Scrollbar, ScrollbarAxis,
 };
@@ -200,13 +200,25 @@ impl CanvasPanel {
             let relative_pos = cursor_pos - rect.min;
             let pos_px = CanvasPos::from_panel_pos(relative_pos, rect, app_state);
 
-            app_state.canvas.staging_layer_mut().draw_line(
-                pos_px,
-                self.last_drag_pos.unwrap_or(pos_px),
-                &app_state.tool_settings,
-                // Use the background color if right click is down and the foreground color otherwise.
-                secondary_down,
-            );
+            match app_state.selected_tool {
+                Tool::Paintbrush => {
+                    app_state.canvas.staging_layer_mut().stroke_paintbrush(
+                        pos_px,
+                        self.last_drag_pos.unwrap_or(pos_px),
+                        &app_state.tool_settings,
+                        // Use the background color if right click is down and the foreground color otherwise.
+                        secondary_down,
+                    );
+                }
+                Tool::Eraser => {
+                    app_state.canvas.layer_stack_mut().stroke_eraser(
+                        pos_px,
+                        self.last_drag_pos.unwrap_or(pos_px),
+                        &app_state.tool_settings,
+                    );
+                }
+            }
+
             self.last_drag_pos = Some(pos_px);
         }
     }

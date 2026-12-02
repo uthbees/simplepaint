@@ -21,6 +21,7 @@ pub const MAX_ZOOM: f32 = 10.0;
 /// Manages the user-determined parts of state. Does not manage rendering, layout, or other
 /// technical aspects of the app, and does not contain any handles to managers of those aspects.
 pub struct AppState {
+    pub selected_tool: Tool,
     pub tool_settings: ToolSettings,
 
     recent_colors: VecDeque<Option<Rgba>>,
@@ -30,6 +31,12 @@ pub struct AppState {
     pub canvas_view: CanvasView,
 
     pub image_file_path: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tool {
+    Paintbrush,
+    Eraser,
 }
 
 /// Settings that affect the usage of tools.
@@ -56,6 +63,7 @@ impl AppState {
         recent_colors.resize(10, None);
 
         AppState {
+            selected_tool: Tool::Paintbrush,
             tool_settings: ToolSettings {
                 anti_alias: true,
                 stroke_width: 3,
