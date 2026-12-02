@@ -101,6 +101,10 @@ impl Layer {
         &self.tiles
     }
 
+    pub fn get_tile_if_exists(&self, coord: TileCoord) -> Option<&Pixmap> {
+        self.tiles.get(&coord)
+    }
+
     /// Returns a mutable reference to the tile at `coord` if `coord` is at least partially in the
     /// canvas, creating a new tile filled with the layer's `default_color` if one does not already
     /// exist. Marks the tile and layer as dirty unless returning None.
@@ -193,6 +197,23 @@ impl Layer {
         buffer
     }
 
+    pub fn pixel(&self, pos: CanvasPos) -> Option<Color> {
+        let tile = self.get_tile_if_exists(TileCoord::from_canvas_coords(pos.x, pos.y))?;
+        let tile_size = TILE_SIZE.cast_signed();
+        let x_within_tile = pos.x.rem_euclid(tile_size);
+        let y_within_tile = pos.y.rem_euclid(tile_size);
+        let pixel = tile
+            .pixel(x_within_tile.cast_unsigned(), y_within_tile.cast_unsigned())?
+            .demultiply();
+
+        Some(Color::from_rgba8(
+            pixel.red(),
+            pixel.green(),
+            pixel.blue(),
+            pixel.alpha(),
+        ))
+    }
+
     pub fn resize(&mut self, canvas_gpu: &mut CanvasGpu, new_dimensions: DimensionsPxNonzero) {
         let new_dimensions = new_dimensions.clamp_max_values(MAX_CANVAS_WIDTH, MAX_CANVAS_HEIGHT);
 
@@ -200,9 +221,9 @@ impl Layer {
         // contents of any that extend past an edge.
         if new_dimensions.width() < self.dimensions.width() {
             self.drop_tiles_in_rect(
-                Self::canvas_to_tile_coord(new_dimensions.width().cast_signed() - 1, 0)
+                TileCoord::from_canvas_coords(new_dimensions.width().cast_signed() - 1, 0)
                     + TileCoord { x: 1, y: 0 },
-                Self::canvas_to_tile_coord(
+                TileCoord::from_canvas_coords(
                     self.dimensions.width().cast_signed() - 1,
                     self.dimensions.height().cast_signed() - 1,
                 ),
@@ -224,9 +245,9 @@ impl Layer {
         }
         if new_dimensions.height() < self.dimensions.height() {
             self.drop_tiles_in_rect(
-                Self::canvas_to_tile_coord(0, new_dimensions.height().cast_signed() - 1)
+                TileCoord::from_canvas_coords(0, new_dimensions.height().cast_signed() - 1)
                     + TileCoord { x: 0, y: 1 },
-                Self::canvas_to_tile_coord(
+                TileCoord::from_canvas_coords(
                     self.dimensions.width().cast_signed() - 1,
                     self.dimensions.height().cast_signed() - 1,
                 ),
@@ -328,18 +349,6 @@ impl Layer {
                     }
                 }
             }
-        }
-    }
-
-    /// Converts canvas pixel coordinates to tile coordinates.
-    ///
-    /// Uses Euclidean (floor) division so negative canvas coordinates map correctly.
-    pub fn canvas_to_tile_coord(canvas_x: i32, canvas_y: i32) -> TileCoord {
-        let tile_size = TILE_SIZE.cast_signed();
-
-        TileCoord {
-            x: canvas_x.div_euclid(tile_size),
-            y: canvas_y.div_euclid(tile_size),
         }
     }
 
@@ -449,6 +458,20 @@ impl Add for TileCoord {
         Self {
             x: self.x + rhs.x,
             y: self.y + rhs.y,
+        }
+    }
+}
+
+impl TileCoord {
+    /// Converts canvas pixel coordinates to tile coordinates.
+    ///
+    /// Uses Euclidean (floor) division so negative canvas coordinates map correctly.
+    pub fn from_canvas_coords(canvas_x: i32, canvas_y: i32) -> TileCoord {
+        let tile_size = TILE_SIZE.cast_signed();
+
+        TileCoord {
+            x: canvas_x.div_euclid(tile_size),
+            y: canvas_y.div_euclid(tile_size),
         }
     }
 }

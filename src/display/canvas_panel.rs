@@ -217,6 +217,19 @@ impl CanvasPanel {
                         &app_state.tool_settings,
                     );
                 }
+                Tool::ColorPicker => {
+                    let picked_color = app_state.canvas.layer_stack().get_color_at_pos(pos_px);
+                    if let Some(picked_color) = picked_color {
+                        if secondary_down {
+                            app_state.tool_settings.background_color = picked_color;
+                        } else {
+                            app_state.tool_settings.foreground_color = picked_color;
+                        }
+                    }
+                    app_state.selected_tool = app_state.prev_selected_tool;
+                    app_state.prev_selected_tool = Tool::ColorPicker;
+                }
+                _ => todo!(),
             }
 
             self.last_drag_pos = Some(pos_px);

@@ -3,6 +3,7 @@ use crate::gpu::CanvasGpu;
 use crate::utils::dimensions::DimensionsPxNonzero;
 use egui::{Rgba, Vec2};
 use std::collections::VecDeque;
+use std::slice::Iter;
 
 pub mod canvas;
 
@@ -22,6 +23,7 @@ pub const MAX_ZOOM: f32 = 10.0;
 /// technical aspects of the app, and does not contain any handles to managers of those aspects.
 pub struct AppState {
     pub selected_tool: Tool,
+    pub prev_selected_tool: Tool,
     pub tool_settings: ToolSettings,
 
     recent_colors: VecDeque<Option<Rgba>>,
@@ -37,6 +39,28 @@ pub struct AppState {
 pub enum Tool {
     Paintbrush,
     Eraser,
+    ColorPicker,
+    PaintBucket,
+    Line,
+    Curve,
+    Rectangle,
+    Ellipse,
+}
+
+impl Tool {
+    pub fn iter_with_labels() -> Iter<'static, (Tool, &'static str)> {
+        static TOOLS: [(Tool, &str); 8] = [
+            (Tool::Paintbrush, "Paintbrush"),
+            (Tool::Eraser, "Eraser"),
+            (Tool::ColorPicker, "ColorPicker"),
+            (Tool::PaintBucket, "PaintBucket"),
+            (Tool::Line, "Line"),
+            (Tool::Curve, "Curve"),
+            (Tool::Rectangle, "Rectangle"),
+            (Tool::Ellipse, "Ellipse"),
+        ];
+        TOOLS.iter()
+    }
 }
 
 /// Settings that affect the usage of tools.
@@ -64,6 +88,7 @@ impl AppState {
 
         AppState {
             selected_tool: Tool::Paintbrush,
+            prev_selected_tool: Tool::Paintbrush,
             tool_settings: ToolSettings {
                 anti_alias: true,
                 stroke_width: 3,

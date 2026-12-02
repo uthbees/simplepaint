@@ -320,8 +320,9 @@ impl LayerStack {
             return Color::TRANSPARENT;
         }
 
-        let blend =
-            |below: f32, above: f32| (above * above_a + below * below_a * (1.0 - above_a)) / out_a;
+        let blend = |below: f32, above: f32| {
+            ((above * above_a + below * below_a * (1.0 - above_a)) / out_a).clamp(0.0, 1.0)
+        };
 
         Color::from_rgba(
             blend(below.red(), above.red()),
@@ -329,7 +330,7 @@ impl LayerStack {
             blend(below.blue(), above.blue()),
             out_a,
         )
-        .expect("Outputs should be in 0..=1 because inputs are in 0..=1")
+        .expect("Inputs should be clamped")
     }
 
     // The eraser needs to draw directly onto the active layer so that it can replace with transparency.
@@ -361,5 +362,28 @@ impl LayerStack {
         };
 
         selected_layer.stroke_path(&path, &stroke, tool_settings, Rgba::TRANSPARENT, pos1, pos2);
+    }
+
+    pub fn get_color_at_pos(&self, pos_px: CanvasPos) -> Option<Rgba> {
+        if self.layers.is_empty() {
+            return None;
+        }
+
+        let mut composited = Color::TRANSPARENT;
+
+        for layer in &self.layers {
+            if layer.enabled {
+                let pixel = layer.pixel(pos_px).unwrap_or(layer.default_color);
+                composited = Self::composite_colors(pixel, composited);
+            }
+        }
+
+        let color_above = composited.to_color_u8();
+        Some(Rgba::from_srgba_unmultiplied(
+            color_above.red(),
+            color_above.green(),
+            color_above.blue(),
+            color_above.alpha(),
+        ))
     }
 }

@@ -33,20 +33,12 @@ impl LeftPanel {
         ui.add_space(8.0);
         ui.label(RichText::new("Tool").strong());
 
-        let response = ui.add_enabled(
-            app_state.selected_tool != Tool::Paintbrush,
-            Button::new("Paintbrush"),
-        );
-        if response.clicked() {
-            app_state.selected_tool = Tool::Paintbrush;
-        }
-
-        let response = ui.add_enabled(
-            app_state.selected_tool != Tool::Eraser,
-            Button::new("Eraser"),
-        );
-        if response.clicked() {
-            app_state.selected_tool = Tool::Eraser;
+        for (tool, label) in Tool::iter_with_labels() {
+            let response = ui.add_enabled(app_state.selected_tool != *tool, Button::new(*label));
+            if response.clicked() {
+                app_state.prev_selected_tool = app_state.selected_tool;
+                app_state.selected_tool = *tool;
+            }
         }
 
         ui.separator();
