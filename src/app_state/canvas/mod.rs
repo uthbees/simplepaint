@@ -9,6 +9,7 @@ use tiny_skia::{Color, Pixmap};
 
 mod canvas_edge_masks;
 pub mod canvas_pos;
+pub mod flood_scanner;
 pub mod layer;
 pub mod layer_stack;
 pub mod staging_layer;

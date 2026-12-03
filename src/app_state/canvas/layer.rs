@@ -12,6 +12,7 @@ use tiny_skia::{BlendMode, Color, Paint, Path, Pixmap, PixmapPaint, Shader, Stro
 
 /// Side length of every square tile, in pixels.
 pub const TILE_SIZE: u32 = 256;
+pub const TILE_SIZE_SIGNED: i32 = TILE_SIZE.cast_signed();
 
 #[derive(Debug, Copy, Clone, Eq, Hash, PartialEq)]
 pub struct LayerId(pub i32);

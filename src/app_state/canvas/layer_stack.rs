@@ -1,6 +1,7 @@
 use crate::app_state::ToolSettings;
 use crate::app_state::canvas::canvas_pos::CanvasPos;
-use crate::app_state::canvas::layer::{Layer, LayerId, TileCoord};
+use crate::app_state::canvas::flood_scanner::{FloodScanner, PixelLocation, PixmapPx};
+use crate::app_state::canvas::layer::{Layer, LayerId, TILE_SIZE_SIGNED, TileCoord};
 use crate::app_state::canvas::staging_layer::StagingLayer;
 use crate::app_state::canvas::{LayerInitialPixels, MoveLayerDirection};
 use crate::gpu::CanvasGpu;
@@ -9,7 +10,7 @@ use egui::Rgba;
 use egui_dnd::DragDropResponse;
 use std::collections::HashMap;
 use std::slice::IterMut;
-use tiny_skia::{Color, LineCap, LineJoin, PathBuilder, Pixmap, Stroke};
+use tiny_skia::{BYTES_PER_PIXEL, Color, LineCap, LineJoin, PathBuilder, Pixmap, Stroke};
 
 pub struct LayerStack {
     dimensions: DimensionsPxNonzero,
@@ -362,6 +363,56 @@ impl LayerStack {
         };
 
         selected_layer.stroke_path(&path, &stroke, tool_settings, Rgba::TRANSPARENT, pos1, pos2);
+    }
+
+    #[allow(clippy::cast_sign_loss)]
+    pub fn bucket_fill(
+        &mut self,
+        start_pos: CanvasPos,
+        tool_settings: &ToolSettings,
+        use_bg_color: bool,
+    ) {
+        let canvas_dimensions = self.dimensions();
+        let Some(selected_layer) = self.selected_layer_mut() else {
+            return;
+        };
+
+        let raw_color = StagingLayer::get_active_color(tool_settings, use_bg_color);
+        let [r, g, b, a] = egui::Color32::from(raw_color).to_srgba_unmultiplied();
+        let fill_color_px = PixmapPx::from_tiny_skia_color(Color::from_rgba8(r, g, b, a));
+
+        let runs_to_fill = FloodScanner::scan(selected_layer, start_pos, 0, canvas_dimensions);
+
+        for run in runs_to_fill {
+            let mut segment_first_x = run.first_x;
+
+            // A run can span several tiles, so write it one tile-sized segment at a time.
+            while segment_first_x <= run.last_x {
+                let tile_start_x = segment_first_x - segment_first_x.rem_euclid(TILE_SIZE_SIGNED);
+                let tile_end_x = tile_start_x + TILE_SIZE_SIGNED - 1;
+                let segment_last_x = run.last_x.min(tile_end_x);
+
+                let segment_start_location = PixelLocation::from_canvas_pos(CanvasPos {
+                    x: segment_first_x,
+                    y: run.canvas_y,
+                });
+
+                if let Some(tile) = selected_layer.get_tile_mut(segment_start_location.tile_coord) {
+                    let pixel_count = (segment_last_x - segment_first_x + 1) as usize;
+                    let byte_start = segment_start_location.index_in_tile * BYTES_PER_PIXEL;
+                    let byte_exclusive_end = byte_start + pixel_count * BYTES_PER_PIXEL;
+
+                    for pixel_bytes in tile.data_mut()[byte_start..byte_exclusive_end]
+                        .as_chunks_mut::<BYTES_PER_PIXEL>()
+                        .0
+                    {
+                        pixel_bytes.copy_from_slice(&*fill_color_px);
+                    }
+                }
+
+                segment_first_x = segment_last_x + 1;
+            }
+        }
     }
 
     pub fn get_color_at_pos(&self, pos_px: CanvasPos) -> Option<Rgba> {

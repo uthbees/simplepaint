@@ -235,6 +235,13 @@ impl CanvasPanel {
                         app_state.selected_tool = app_state.prev_selected_tool;
                         app_state.prev_selected_tool = Tool::ColorPicker;
                     }
+                    Tool::PaintBucket => {
+                        app_state.canvas.layer_stack_mut().bucket_fill(
+                            pos_px,
+                            &app_state.tool_settings,
+                            secondary_down,
+                        );
+                    }
                     _ => todo!(),
                 }
             }
