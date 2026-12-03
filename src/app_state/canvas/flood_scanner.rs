@@ -54,18 +54,26 @@ impl<'layer> FloodScanner<'layer> {
             return runs;
         }
 
-        let mut pending_start_pixels = vec![start_pixel];
+        let mut pending_runs = vec![PendingRun {
+            run: HorizontalRun::from_pixel(start_pixel),
+            parent: None,
+        }];
 
-        while let Some(start_pixel) = pending_start_pixels.pop() {
-            // Make sure the pixel wasn't claimed by another run since it was queued.
-            if !self.is_fillable(start_pixel) {
+        while let Some(mut pending_run) = pending_runs.pop() {
+            // Make sure the run wasn't claimed by another run since it was queued.
+            // All runs, partial or not, are fully contiguous, so if any part of the run has been
+            // claimed, all of it will have been claimed.
+            if !self.is_fillable(CanvasPos {
+                x: pending_run.run.first_x,
+                y: pending_run.run.y,
+            }) {
                 continue;
             }
 
-            let run = self.expand_run(start_pixel);
-            self.queue_start_pixels_on_adjacent_rows(&run, &mut pending_start_pixels);
-            self.visited.insert_run(&run);
-            runs.push(run);
+            self.expand_run(&mut pending_run);
+            self.visited.insert_run(&pending_run.run);
+            self.queue_partial_runs_on_adjacent_rows(&pending_run, &mut pending_runs);
+            runs.push(pending_run.run);
         }
 
         runs
@@ -81,58 +89,80 @@ impl<'layer> FloodScanner<'layer> {
                 .is_within_tolerance_of(self.target, self.tolerance)
     }
 
-    /// Grows left and right from a known-fillable pixel as far as the region allows.
-    fn expand_run(&mut self, start_pixel: CanvasPos) -> HorizontalRun {
-        let mut first_x = start_pixel.x;
-        while first_x > 0
+    /// Grows a run left and right as far as the region allows.
+    fn expand_run(&mut self, pending_run: &mut PendingRun) {
+        let partial_run = &mut pending_run.run;
+
+        while partial_run.first_x > 0
             && self.is_fillable(CanvasPos {
-                x: first_x - 1,
-                y: start_pixel.y,
+                x: partial_run.first_x - 1,
+                y: partial_run.y,
             })
         {
-            first_x -= 1;
+            partial_run.first_x -= 1;
         }
 
-        let mut last_x = start_pixel.x;
-        while last_x + 1 < self.canvas_dimensions.width().cast_signed()
+        let canvas_width = self.canvas_dimensions.width().cast_signed();
+        while partial_run.last_x + 1 < canvas_width
             && self.is_fillable(CanvasPos {
-                x: last_x + 1,
-                y: start_pixel.y,
+                x: partial_run.last_x + 1,
+                y: partial_run.y,
             })
         {
-            last_x += 1;
-        }
-
-        HorizontalRun {
-            canvas_y: start_pixel.y,
-            first_x,
-            last_x,
+            partial_run.last_x += 1;
         }
     }
 
-    /// Queues one start pixel per contiguous fillable stretch on the rows above and below the run.
-    fn queue_start_pixels_on_adjacent_rows(
+    /// Queues a partial run for each contiguous fillable stretch on the rows above and below the run.
+    fn queue_partial_runs_on_adjacent_rows(
         &mut self,
-        run: &HorizontalRun,
-        pending_start_positions: &mut Vec<CanvasPos>,
+        base_run: &PendingRun,
+        pending_partial_runs: &mut Vec<PendingRun>,
     ) {
-        for adjacent_y in [run.canvas_y - 1, run.canvas_y + 1] {
-            if adjacent_y < 0 || adjacent_y > self.canvas_dimensions.height().cast_signed() {
+        for adjacent_y in [base_run.run.y - 1, base_run.run.y + 1] {
+            if adjacent_y < 0 || adjacent_y >= self.canvas_dimensions.height().cast_signed() {
                 continue;
             }
 
-            let mut previous_was_fillable = false;
-            for canvas_x in run.first_x..=run.last_x {
+            let mut adjacent_run_in_progress: Option<HorizontalRun> = None;
+            for canvas_x in base_run.run.first_x..=base_run.run.last_x {
+                // Skip checks for pixels covered by the parent run.
+                if let Some(parent) = base_run.parent
+                    && adjacent_y == parent.y
+                    && canvas_x >= parent.first_x
+                    && canvas_x <= parent.last_x
+                {
+                    continue;
+                }
+
                 let current_pos = CanvasPos {
                     x: canvas_x,
                     y: adjacent_y,
                 };
 
-                let current_is_fillable = self.is_fillable(current_pos);
-                if current_is_fillable && !previous_was_fillable {
-                    pending_start_positions.push(current_pos);
+                if self.is_fillable(current_pos) {
+                    if let Some(run_in_progress) = &mut adjacent_run_in_progress {
+                        run_in_progress.last_x = canvas_x;
+                    } else {
+                        adjacent_run_in_progress = Some(HorizontalRun::from_pixel(CanvasPos {
+                            x: canvas_x,
+                            y: adjacent_y,
+                        }));
+                    }
+                } else if let Some(run_in_progress) = adjacent_run_in_progress {
+                    pending_partial_runs.push(PendingRun {
+                        run: run_in_progress,
+                        parent: Some(base_run.run),
+                    });
+                    adjacent_run_in_progress = None;
                 }
-                previous_was_fillable = current_is_fillable;
+            }
+
+            if let Some(run_in_progress) = adjacent_run_in_progress {
+                pending_partial_runs.push(PendingRun {
+                    run: run_in_progress,
+                    parent: Some(base_run.run),
+                });
             }
         }
     }
@@ -180,7 +210,7 @@ impl LayerReader<'_> {
 /// Tracks which pixels have been visited using bitsets, with one bitset per tile and one bit
 /// for every pixel.
 ///
-/// Bitsets are allocated per tile on demand.
+/// Words are LSB-first, and bitsets are allocated per tile on demand.
 struct VisitedPixels {
     bitset_index_by_tile: HashMap<TileCoord, usize>,
     bitsets: Vec<[u64; BITSET_WORDS_PER_TILE]>,
@@ -238,12 +268,42 @@ impl VisitedPixels {
         self.bitsets[bitset_index][word] |= 1u64 << bit;
     }
 
+    #[allow(clippy::cast_sign_loss)]
     fn insert_run(&mut self, run: &HorizontalRun) {
-        for canvas_x in run.first_x..=run.last_x {
-            self.insert(CanvasPos {
-                x: canvas_x,
-                y: run.canvas_y,
-            });
+        let mut x = run.first_x;
+        while x <= run.last_x {
+            let tile_start_x = x - x.rem_euclid(TILE_SIZE_SIGNED);
+            let tile_end_x = tile_start_x + TILE_SIZE_SIGNED - 1;
+            let segment_last_x = run.last_x.min(tile_end_x);
+            let segment_end_offset = segment_last_x - x;
+
+            let x_location = PixelLocation::from_canvas_pos(CanvasPos { x, y: run.y });
+            let bitset_index = self
+                .bitset_index(x_location.tile_coord, true)
+                .expect("bitset should be created on demand");
+
+            Self::set_bit_range(
+                &mut self.bitsets[bitset_index],
+                x_location.index_in_tile,
+                x_location.index_in_tile + segment_end_offset as usize,
+            );
+            x = segment_last_x + 1;
+        }
+    }
+
+    fn set_bit_range(bitset: &mut [u64], first_i: usize, last_i: usize) {
+        assert!(first_i <= last_i);
+        assert!(last_i / 64 < bitset.len());
+
+        let (first_word, last_word) = (first_i / 64, last_i / 64);
+        let first_mask = !0u64 << (first_i % 64);
+        let last_mask = !0u64 >> (63 - last_i % 64);
+        if first_word == last_word {
+            bitset[first_word] |= first_mask & last_mask;
+        } else {
+            bitset[first_word] |= first_mask;
+            bitset[first_word + 1..last_word].fill(!0);
+            bitset[last_word] |= last_mask;
         }
     }
 }
@@ -298,8 +358,27 @@ impl PixelLocation {
 }
 
 /// A horizontal run of pixels on one canvas row. Both ends are inclusive.
+#[derive(Clone, Copy)]
 pub struct HorizontalRun {
-    pub canvas_y: i32,
+    pub y: i32,
     pub first_x: i32,
     pub last_x: i32,
+}
+
+impl HorizontalRun {
+    pub fn from_pixel(pixel: CanvasPos) -> HorizontalRun {
+        HorizontalRun {
+            y: pixel.y,
+            first_x: pixel.x,
+            last_x: pixel.x,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PendingRun {
+    /// The pending run, which might be incomplete on the ends and hasn't yet checked for vertically adjacent runs.
+    run: HorizontalRun,
+    /// The run that queued this one, or `None` for the start pixel.
+    parent: Option<HorizontalRun>,
 }

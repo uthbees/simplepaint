@@ -394,7 +394,7 @@ impl LayerStack {
 
                 let segment_start_location = PixelLocation::from_canvas_pos(CanvasPos {
                     x: segment_first_x,
-                    y: run.canvas_y,
+                    y: run.y,
                 });
 
                 if let Some(tile) = selected_layer.get_tile_mut(segment_start_location.tile_coord) {
