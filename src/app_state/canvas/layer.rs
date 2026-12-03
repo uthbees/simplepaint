@@ -365,13 +365,8 @@ impl Layer {
         bounding_box_corner_1: CanvasPos,
         bounding_box_corner_2: CanvasPos,
     ) {
-        let converted_color: Color = Color::from_rgba(
-            raw_color[0].clamp(0.0, 1.0),
-            raw_color[1].clamp(0.0, 1.0),
-            raw_color[2].clamp(0.0, 1.0),
-            raw_color[3].clamp(0.0, 1.0),
-        )
-        .expect("Color values should be clamped properly");
+        let [r, g, b, a] = egui::Color32::from(raw_color).to_srgba_unmultiplied();
+        let converted_color: Color = Color::from_rgba8(r, g, b, a);
         let paint = Paint {
             shader: Shader::SolidColor(converted_color),
             anti_alias: tool_settings.anti_alias,
