@@ -64,6 +64,7 @@ impl Canvas {
         }
 
         self.staging_layer.layer_mut().clear();
+        self.layer_stack.changed_since_last_save = true;
     }
 }
 
