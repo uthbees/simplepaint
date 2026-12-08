@@ -8,13 +8,14 @@ use crate::utils::dimensions::DimensionsPxNonzero;
 use app_state::AppState;
 use display::Display;
 use egui::ViewportId;
-use egui_wgpu::WgpuConfiguration;
 use egui_wgpu::winit::Painter;
+use egui_wgpu::{SurfaceConfig, WgpuConfiguration};
 use egui_winit::State as EguiWinitState;
 use gpu::CanvasGpu;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
+use wgpu::PresentMode;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
@@ -81,7 +82,13 @@ impl ApplicationHandler for App {
         // Initialize the egui-wgpu Painter. (This creates a wgpu instance.)
         let mut painter = pollster::block_on(Painter::new(
             egui_ctx.clone(),
-            WgpuConfiguration::default(),
+            WgpuConfiguration {
+                surface: SurfaceConfig {
+                    present_mode: PresentMode::AutoNoVsync,
+                    desired_maximum_frame_latency: Some(1),
+                },
+                ..WgpuConfiguration::default()
+            },
             false,
             egui_wgpu::RendererOptions::default(),
         ));
