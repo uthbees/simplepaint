@@ -258,16 +258,6 @@ impl VisitedPixels {
         self.bitsets[bitset_index][word] & (1u64 << bit) != 0
     }
 
-    fn insert(&mut self, canvas_pos: CanvasPos) {
-        let location = PixelLocation::from_canvas_pos(canvas_pos);
-        let bitset_index = self
-            .bitset_index(location.tile_coord, true)
-            .expect("bitset should be created on demand");
-        let word = location.index_in_tile / BITS_PER_BITSET_WORD;
-        let bit = location.index_in_tile % BITS_PER_BITSET_WORD;
-        self.bitsets[bitset_index][word] |= 1u64 << bit;
-    }
-
     #[allow(clippy::cast_sign_loss)]
     fn insert_run(&mut self, run: &HorizontalRun) {
         let mut x = run.first_x;
