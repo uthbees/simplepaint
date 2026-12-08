@@ -8,7 +8,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Add;
 use std::sync::mpsc::Sender;
-use tiny_skia::{BlendMode, Color, Paint, Path, Pixmap, PixmapPaint, Shader, Stroke, Transform};
+use tiny_skia::{
+    BlendMode, Color, FillRule, Paint, Path, Pixmap, PixmapPaint, Shader, Stroke, Transform,
+};
 
 /// Side length of every square tile, in pixels.
 pub const TILE_SIZE: u32 = 256;
@@ -360,12 +362,11 @@ impl Layer {
     /// only tiles that are modified or nearby are marked as dirty.
     pub fn stroke_path(
         &mut self,
-        path: &Path,
+        path: Path,
         stroke: &Stroke,
         tool_settings: &ToolSettings,
         raw_color: Rgba,
-        bounding_box_corner_1: CanvasPos,
-        bounding_box_corner_2: CanvasPos,
+        use_raw_path: bool,
     ) {
         let [r, g, b, a] = egui::Color32::from(raw_color).to_srgba_unmultiplied();
         let converted_color: Color = Color::from_rgba8(r, g, b, a);
@@ -376,18 +377,28 @@ impl Layer {
             ..Paint::default()
         };
 
-        // Determine the bounding box of affected tiles.
-        let half_thickness = (tool_settings.stroke_width as f32 * 0.5).ceil() as i32 + 1;
-        let min_x = bounding_box_corner_1.x.min(bounding_box_corner_2.x) - half_thickness;
-        let min_y = bounding_box_corner_1.y.min(bounding_box_corner_2.y) - half_thickness;
-        let max_x = bounding_box_corner_1.x.max(bounding_box_corner_2.x) + half_thickness;
-        let max_y = bounding_box_corner_1.y.max(bounding_box_corner_2.y) + half_thickness;
+        let outline = if use_raw_path {
+            path
+        } else {
+            let Some(outline) = path.stroke(stroke, 1.0) else {
+                return;
+            };
+            outline
+        };
+
+        let bounds = outline.bounds();
+        let min_x = bounds.left().floor() as i32 - 1;
+        let min_y = bounds.top().floor() as i32 - 1;
+        let max_x = bounds.right().ceil() as i32 + 1;
+        let max_y = bounds.bottom().ceil() as i32 + 1;
 
         let tile_size = TILE_SIZE.cast_signed();
-        let tile_min_x = min_x.div_euclid(tile_size);
-        let tile_min_y = min_y.div_euclid(tile_size);
-        let tile_max_x = max_x.div_euclid(tile_size);
-        let tile_max_y = max_y.div_euclid(tile_size);
+        let max_tile_x = (self.dimensions.width().cast_signed() - 1).div_euclid(tile_size);
+        let max_tile_y = (self.dimensions.height().cast_signed() - 1).div_euclid(tile_size);
+        let tile_min_x = min_x.div_euclid(tile_size).max(0);
+        let tile_min_y = min_y.div_euclid(tile_size).min(max_tile_x);
+        let tile_max_x = max_x.div_euclid(tile_size).max(0);
+        let tile_max_y = max_y.div_euclid(tile_size).min(max_tile_y);
 
         let mut masks = CanvasEdgeMasks::new(self.dimensions);
 
@@ -429,7 +440,7 @@ impl Layer {
                     None
                 };
 
-                tile.stroke_path(path, &paint, stroke, transform, mask);
+                tile.fill_path(&outline, &paint, FillRule::Winding, transform, mask);
             }
         }
     }

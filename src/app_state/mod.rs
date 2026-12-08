@@ -1,8 +1,10 @@
 use crate::app_state::canvas::Canvas;
+use crate::app_state::canvas::canvas_pos::CanvasPos;
 use crate::gpu::CanvasGpu;
 use crate::utils::dimensions::DimensionsPxNonzero;
 use egui::{Rgba, Vec2};
 use std::collections::VecDeque;
+use std::num::NonZeroU32;
 use std::slice::Iter;
 
 pub mod canvas;
@@ -19,12 +21,18 @@ pub const DEFAULT_CANVAS_WIDTH: u32 = 2000;
 pub const MIN_ZOOM: f32 = 0.1;
 pub const MAX_ZOOM: f32 = 10.0;
 
-/// Manages the user-determined parts of state. Does not manage rendering, layout, or other
-/// technical aspects of the app, and does not contain any handles to managers of those aspects.
+/// Manages the user-determined parts of state, including temporary uncommitted values
+/// where necessary. Does not manage rendering, layout, or other technical aspects of the app,
+/// and does not contain any handles to managers of those aspects.
 pub struct AppState {
-    pub selected_tool: Tool,
-    pub prev_selected_tool: Tool,
+    selected_tool: Tool,
+    prev_selected_tool: Tool,
     pub tool_settings: ToolSettings,
+
+    last_canvas_drag_pos: Option<CanvasPos>,
+    /// Previous positions that are part of the stroke currently being drawn, for applicable
+    /// types of strokes (e.g. line, curve).
+    in_progress_stroke_positions: Vec<CanvasPos>,
 
     recent_colors: VecDeque<Option<Rgba>>,
     pub palette_colors: [Rgba; 10],
@@ -64,11 +72,21 @@ impl Tool {
 }
 
 /// Settings that affect the usage of tools.
+#[derive(Clone, Copy, PartialEq)]
 pub struct ToolSettings {
     pub anti_alias: bool,
-    pub stroke_width: u32,
+    pub stroke_width: NonZeroU32,
     pub foreground_color: Rgba,
     pub background_color: Rgba,
+
+    pub shape_fill_mode: ShapeFillMode,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum ShapeFillMode {
+    None,
+    Foreground,
+    Background,
 }
 
 pub struct CanvasView {
@@ -91,10 +109,13 @@ impl AppState {
             prev_selected_tool: Tool::Paintbrush,
             tool_settings: ToolSettings {
                 anti_alias: true,
-                stroke_width: 3,
+                stroke_width: NonZeroU32::new(3).expect("3 != 0"),
                 foreground_color: Rgba::BLACK,
                 background_color: Rgba::WHITE,
+                shape_fill_mode: ShapeFillMode::None,
             },
+            last_canvas_drag_pos: None,
+            in_progress_stroke_positions: vec![],
             recent_colors,
             palette_colors: [
                 Rgba::BLACK,
@@ -112,6 +133,48 @@ impl AppState {
             canvas_view: CanvasView::new(),
             image_file_path: None,
         }
+    }
+
+    pub fn selected_tool(&self) -> Tool {
+        self.selected_tool
+    }
+
+    pub fn prev_selected_tool(&self) -> Tool {
+        self.prev_selected_tool
+    }
+
+    pub fn set_selected_tool(&mut self, new_tool: Tool) {
+        if self.selected_tool != new_tool {
+            self.prev_selected_tool = self.selected_tool;
+            self.selected_tool = new_tool;
+        }
+    }
+
+    pub fn last_canvas_drag_pos(&self) -> Option<CanvasPos> {
+        self.last_canvas_drag_pos
+    }
+
+    pub fn set_last_canvas_drag_pos(&mut self, new_canvas_drag_pos: CanvasPos) {
+        self.last_canvas_drag_pos = Some(new_canvas_drag_pos);
+    }
+
+    pub fn in_progress_stroke_positions(&self) -> &Vec<CanvasPos> {
+        &self.in_progress_stroke_positions
+    }
+
+    pub fn push_in_progress_stroke_position(&mut self, new_pos: CanvasPos) {
+        self.in_progress_stroke_positions.push(new_pos);
+    }
+
+    pub fn commit_in_progress_strokes(&mut self) {
+        self.canvas.commit_staging_layer();
+
+        self.last_canvas_drag_pos = None;
+        self.in_progress_stroke_positions.clear();
+    }
+
+    pub fn get_recent_colors(&self) -> Vec<Option<Rgba>> {
+        self.recent_colors.iter().copied().collect::<Vec<_>>()
     }
 
     /// Adds a color to the front of the recent colors list, deduplicating and
@@ -140,10 +203,6 @@ impl AppState {
 
         self.recent_colors.insert(0, Some(new_color));
         self.recent_colors.resize(10, None);
-    }
-
-    pub fn get_recent_colors(&self) -> Vec<Option<Rgba>> {
-        self.recent_colors.iter().copied().collect::<Vec<_>>()
     }
 }
 

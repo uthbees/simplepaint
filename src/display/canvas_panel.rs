@@ -1,15 +1,17 @@
 use crate::app_state::canvas::canvas_pos::CanvasPos;
-use crate::app_state::{AppState, MAX_ZOOM, MIN_ZOOM, Tool};
+use crate::app_state::canvas::staging_layer::DrawableShape;
+use crate::app_state::{AppState, MAX_ZOOM, MIN_ZOOM, Tool, ToolSettings};
 use crate::display::scrollbar::{
     SCROLLBAR_TRACK_COLOR, SCROLLBAR_TRACK_SIZE_PT, Scrollbar, ScrollbarAxis,
 };
-use egui::{CentralPanel, Ui, Vec2};
+use egui::{CentralPanel, Key, Response, Ui, Vec2};
+use std::f32::consts::FRAC_PI_4;
 
 pub struct CanvasPanel {
     egui_ctx: egui::Context,
     canvas_view_texture_id: Option<egui::TextureId>,
     scrollbars: CanvasPanelScrollbars,
-    pub last_drag_pos: Option<CanvasPos>,
+    tool_settings_on_last_draw: Option<ToolSettings>,
 }
 
 struct CanvasPanelScrollbars {
@@ -26,7 +28,7 @@ impl CanvasPanel {
                 horizontal: Scrollbar::new(ScrollbarAxis::Horizontal),
                 vertical: Scrollbar::new(ScrollbarAxis::Vertical),
             },
-            last_drag_pos: None,
+            tool_settings_on_last_draw: None,
         }
     }
 
@@ -131,21 +133,40 @@ impl CanvasPanel {
         &mut self,
         ui: &mut Ui,
         app_state: &mut AppState,
-        response: &egui::Response,
+        response: &Response,
     ) {
         if response.hovered() {
             self.handle_scrolled(ui, app_state, response);
         }
 
-        if response.drag_stopped() {
-            app_state.canvas.commit_staging_layer();
-            self.last_drag_pos = None;
-        } else if response.dragged() {
-            self.handle_dragged(ui, app_state, response);
+        let redraw_for_same_coords_needed = ui.input(|i| {
+            i.key_pressed(Key::ShiftLeft)
+                || i.key_pressed(Key::ShiftRight)
+                || i.key_released(Key::ShiftLeft)
+                || i.key_released(Key::ShiftRight)
+        }) || response.drag_started()
+            || self.tool_settings_on_last_draw != Some(app_state.tool_settings);
+
+        // The curve tool involves multiple clicks for one tool use.
+        if response.drag_stopped()
+            && (app_state.selected_tool() != Tool::Curve
+                || app_state.in_progress_stroke_positions().len() == 3)
+        {
+            app_state.commit_in_progress_strokes();
+        } else if response.dragged() || redraw_for_same_coords_needed {
+            Self::handle_dragged(
+                ui,
+                app_state,
+                response,
+                response.dragged(),
+                redraw_for_same_coords_needed,
+            );
         }
+
+        self.tool_settings_on_last_draw = Some(app_state.tool_settings);
     }
 
-    fn handle_scrolled(&mut self, ui: &Ui, app_state: &mut AppState, response: &egui::Response) {
+    fn handle_scrolled(&mut self, ui: &Ui, app_state: &mut AppState, response: &Response) {
         let scroll_delta = ui.input(egui::InputState::translation_delta);
         if scroll_delta != Vec2::ZERO {
             let pan_delta = scroll_delta / app_state.canvas_view.zoom();
@@ -187,66 +208,270 @@ impl CanvasPanel {
     }
 
     fn handle_dragged(
-        &mut self,
         ui: &mut Ui,
         app_state: &mut AppState,
-        canvas_response: &egui::Response,
+        canvas_response: &Response,
+        dragging_on_canvas: bool,
+        redraw_for_same_coords_needed: bool,
     ) {
-        if let (Some(cursor_pos), secondary_down) =
-            ui.input(|i| (i.pointer.interact_pos(), i.pointer.secondary_down()))
-        {
-            let rect = canvas_response.rect;
-
-            let relative_pos = cursor_pos - rect.min;
-            let pos_px = CanvasPos::from_panel_pos(relative_pos, rect, app_state);
+        if let (Some(cursor_pos), secondary_mouse_down, shift_key_down) = ui.input(|i| {
+            (
+                i.pointer.interact_pos(),
+                i.pointer.secondary_down(),
+                i.keys_down.contains(&Key::ShiftLeft) || i.keys_down.contains(&Key::ShiftRight),
+            )
+        }) {
+            let interact_canvas_pos = if dragging_on_canvas {
+                let relative_pos = cursor_pos - canvas_response.rect.min;
+                CanvasPos::from_panel_pos(relative_pos, canvas_response.rect, app_state)
+            } else if let Some(last_canvas_drag_pos) = app_state.last_canvas_drag_pos() {
+                last_canvas_drag_pos
+            } else {
+                return;
+            };
 
             // Ignore repeated drag events over the same pixel.
-            let skip_stroke = self
-                .last_drag_pos
-                .is_some_and(|last_drag_pos| last_drag_pos == pos_px);
+            let skip_stroke = !redraw_for_same_coords_needed
+                && app_state
+                    .last_canvas_drag_pos()
+                    .is_some_and(|last_drag_pos| last_drag_pos == interact_canvas_pos);
 
             if !skip_stroke {
-                match app_state.selected_tool {
+                let selected_tool = app_state.selected_tool();
+                let handler_params = ToolHandlerParams {
+                    app_state,
+                    canvas_response,
+                    interact_canvas_pos,
+                    shift_key_down,
+                    secondary_mouse_down,
+                };
+
+                match selected_tool {
                     Tool::Paintbrush => {
-                        app_state.canvas.staging_layer_mut().stroke_paintbrush(
-                            pos_px,
-                            self.last_drag_pos.unwrap_or(pos_px),
+                        let prev_pos = app_state
+                            .last_canvas_drag_pos()
+                            .unwrap_or(interact_canvas_pos);
+                        app_state.canvas.staging_layer_mut().stroke_line(
+                            prev_pos,
+                            interact_canvas_pos,
                             &app_state.tool_settings,
                             // Use the background color if right click is down and the foreground color otherwise.
-                            secondary_down,
+                            secondary_mouse_down,
                         );
                     }
                     Tool::Eraser => {
+                        let prev_pos = app_state
+                            .last_canvas_drag_pos()
+                            .unwrap_or(interact_canvas_pos);
                         app_state.canvas.layer_stack_mut().stroke_eraser(
-                            pos_px,
-                            self.last_drag_pos.unwrap_or(pos_px),
+                            prev_pos,
+                            interact_canvas_pos,
                             &app_state.tool_settings,
                         );
                     }
-                    Tool::ColorPicker => {
-                        let picked_color = app_state.canvas.layer_stack().get_color_at_pos(pos_px);
-                        if let Some(picked_color) = picked_color {
-                            if secondary_down {
-                                app_state.tool_settings.background_color = picked_color;
-                            } else {
-                                app_state.tool_settings.foreground_color = picked_color;
-                            }
-                        }
-                        app_state.selected_tool = app_state.prev_selected_tool;
-                        app_state.prev_selected_tool = Tool::ColorPicker;
-                    }
+                    Tool::ColorPicker => Self::handle_color_picker_tool(handler_params),
                     Tool::PaintBucket => {
                         app_state.canvas.layer_stack_mut().bucket_fill(
-                            pos_px,
+                            interact_canvas_pos,
                             &app_state.tool_settings,
-                            secondary_down,
+                            secondary_mouse_down,
                         );
                     }
-                    _ => todo!(),
+                    Tool::Line => Self::handle_line_tool(handler_params),
+                    Tool::Curve => Self::handle_curve_tool(handler_params),
+                    Tool::Rectangle => {
+                        Self::handle_shape_tool(handler_params, &DrawableShape::Rect);
+                    }
+                    Tool::Ellipse => {
+                        Self::handle_shape_tool(handler_params, &DrawableShape::Ellipse);
+                    }
                 }
             }
 
-            self.last_drag_pos = Some(pos_px);
+            app_state.set_last_canvas_drag_pos(interact_canvas_pos);
         }
     }
+
+    fn handle_color_picker_tool(params: ToolHandlerParams) {
+        let ToolHandlerParams {
+            app_state,
+            interact_canvas_pos,
+            secondary_mouse_down,
+            ..
+        } = params;
+
+        let picked_color = app_state
+            .canvas
+            .layer_stack()
+            .get_color_at_pos(interact_canvas_pos);
+        if let Some(picked_color) = picked_color {
+            if secondary_mouse_down {
+                app_state.tool_settings.background_color = picked_color;
+            } else {
+                app_state.tool_settings.foreground_color = picked_color;
+            }
+        }
+        app_state.set_selected_tool(app_state.prev_selected_tool());
+    }
+
+    fn handle_line_tool(params: ToolHandlerParams) {
+        let ToolHandlerParams {
+            app_state,
+            interact_canvas_pos,
+            shift_key_down,
+            secondary_mouse_down,
+            ..
+        } = params;
+
+        if app_state.in_progress_stroke_positions().is_empty() {
+            app_state.push_in_progress_stroke_position(interact_canvas_pos);
+        }
+        app_state.canvas.staging_layer_mut().clear();
+
+        let in_progress_stroke_positions = app_state.in_progress_stroke_positions().clone();
+
+        let end_pos = if shift_key_down {
+            Self::snap_line_to_octant(in_progress_stroke_positions[0], interact_canvas_pos)
+        } else {
+            interact_canvas_pos
+        };
+
+        app_state.canvas.staging_layer_mut().stroke_line(
+            in_progress_stroke_positions[0],
+            end_pos,
+            &app_state.tool_settings,
+            secondary_mouse_down,
+        );
+    }
+
+    fn handle_curve_tool(params: ToolHandlerParams) {
+        let ToolHandlerParams {
+            app_state,
+            canvas_response,
+            interact_canvas_pos,
+            shift_key_down,
+            secondary_mouse_down,
+        } = params;
+
+        if canvas_response.drag_started() {
+            app_state.push_in_progress_stroke_position(
+                app_state
+                    .last_canvas_drag_pos()
+                    .unwrap_or(interact_canvas_pos),
+            );
+        }
+        app_state.canvas.staging_layer_mut().clear();
+
+        let in_progress_stroke_positions = app_state.in_progress_stroke_positions().clone();
+
+        match in_progress_stroke_positions.len() {
+            0 => unreachable!(),
+            1 => {
+                let end_pos = if shift_key_down {
+                    Self::snap_line_to_octant(in_progress_stroke_positions[0], interact_canvas_pos)
+                } else {
+                    interact_canvas_pos
+                };
+
+                app_state.canvas.staging_layer_mut().stroke_line(
+                    in_progress_stroke_positions[0],
+                    end_pos,
+                    &app_state.tool_settings,
+                    secondary_mouse_down,
+                );
+            }
+            2 => {
+                app_state.canvas.staging_layer_mut().stroke_curve(
+                    in_progress_stroke_positions[0],
+                    interact_canvas_pos,
+                    interact_canvas_pos,
+                    in_progress_stroke_positions[1],
+                    &app_state.tool_settings,
+                    secondary_mouse_down,
+                );
+            }
+            _ => {
+                app_state.canvas.staging_layer_mut().stroke_curve(
+                    in_progress_stroke_positions[0],
+                    in_progress_stroke_positions[2],
+                    interact_canvas_pos,
+                    in_progress_stroke_positions[1],
+                    &app_state.tool_settings,
+                    secondary_mouse_down,
+                );
+            }
+        }
+    }
+
+    fn handle_shape_tool(params: ToolHandlerParams, shape: &DrawableShape) {
+        let ToolHandlerParams {
+            app_state,
+            interact_canvas_pos,
+            shift_key_down,
+            secondary_mouse_down,
+            ..
+        } = params;
+
+        if app_state.in_progress_stroke_positions().is_empty() {
+            app_state.push_in_progress_stroke_position(interact_canvas_pos);
+        }
+        app_state.canvas.staging_layer_mut().clear();
+
+        let start_corner = app_state.in_progress_stroke_positions()[0];
+        let adjusted_cursor_corner = if shift_key_down {
+            let x_diff = interact_canvas_pos.x - start_corner.x;
+            let y_diff = interact_canvas_pos.y - start_corner.y;
+            let smallest_abs_diff = x_diff.abs().min(y_diff.abs());
+
+            let x_direction = x_diff.signum();
+            let y_direction = y_diff.signum();
+
+            let new_diff = CanvasPos {
+                x: x_direction * smallest_abs_diff,
+                y: y_direction * smallest_abs_diff,
+            };
+
+            start_corner + new_diff
+        } else {
+            interact_canvas_pos
+        };
+
+        app_state.canvas.staging_layer_mut().stroke_shape(
+            start_corner,
+            adjusted_cursor_corner,
+            &app_state.tool_settings,
+            shape,
+            secondary_mouse_down,
+        );
+    }
+
+    fn snap_line_to_octant(start: CanvasPos, cursor: CanvasPos) -> CanvasPos {
+        let dx = (cursor.x - start.x) as f32;
+        let dy = (cursor.y - start.y) as f32;
+
+        if dx == 0.0 && dy == 0.0 {
+            return start;
+        }
+
+        // Angle of the cursor, rounded to the nearest multiple of 45°.
+        let snapped = (dy.atan2(dx) / FRAC_PI_4).round() * FRAC_PI_4;
+        let (dir_y, dir_x) = snapped.sin_cos();
+
+        // Project the cursor vector onto the snapped direction.
+        // Since the snapped direction is within 22.5° of the cursor, this is >= 0.
+        let len = dx * dir_x + dy * dir_y;
+
+        CanvasPos {
+            x: (start.x as f32 + dir_x * len).floor() as i32,
+            y: (start.y as f32 + dir_y * len).floor() as i32,
+        }
+    }
+}
+
+struct ToolHandlerParams<'a> {
+    app_state: &'a mut AppState,
+    canvas_response: &'a Response,
+    interact_canvas_pos: CanvasPos,
+    shift_key_down: bool,
+    secondary_mouse_down: bool,
 }

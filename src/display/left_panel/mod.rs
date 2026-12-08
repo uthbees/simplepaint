@@ -34,10 +34,9 @@ impl LeftPanel {
         ui.label(RichText::new("Tool").strong());
 
         for (tool, label) in Tool::iter_with_labels() {
-            let response = ui.add_enabled(app_state.selected_tool != *tool, Button::new(*label));
+            let response = ui.add_enabled(app_state.selected_tool() != *tool, Button::new(*label));
             if response.clicked() {
-                app_state.prev_selected_tool = app_state.selected_tool;
-                app_state.selected_tool = *tool;
+                app_state.set_selected_tool(*tool);
             }
         }
 

@@ -356,13 +356,13 @@ impl LayerStack {
         };
 
         let stroke = Stroke {
-            width: tool_settings.stroke_width as f32,
+            width: tool_settings.stroke_width.get() as f32,
             line_cap: LineCap::Round,
             line_join: LineJoin::Round,
             ..Stroke::default()
         };
 
-        selected_layer.stroke_path(&path, &stroke, tool_settings, Rgba::TRANSPARENT, pos1, pos2);
+        selected_layer.stroke_path(path, &stroke, tool_settings, Rgba::TRANSPARENT, false);
     }
 
     #[allow(clippy::cast_sign_loss)]
@@ -377,7 +377,12 @@ impl LayerStack {
             return;
         };
 
-        let raw_color = StagingLayer::get_active_color(tool_settings, use_bg_color);
+        let raw_color = if use_bg_color {
+            tool_settings.background_color
+        } else {
+            tool_settings.foreground_color
+        };
+
         let [r, g, b, a] = egui::Color32::from(raw_color).to_srgba_unmultiplied();
         let fill_color_px = PixmapPx::from_tiny_skia_color(Color::from_rgba8(r, g, b, a));
 
