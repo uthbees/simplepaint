@@ -468,7 +468,7 @@ impl RightPanel {
         command: &LayerContextMenuCommand,
         layer_id: LayerId,
     ) {
-        let layer_stack = &mut app_state.canvas.layer_stack_mut();
+        let layer_stack = app_state.canvas.layer_stack_mut();
 
         let result: Result<(), String> = match command {
             LayerContextMenuCommand::Duplicate => layer_stack.duplicate_layer(canvas_gpu, layer_id),
