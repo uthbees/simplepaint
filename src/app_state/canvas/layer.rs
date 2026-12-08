@@ -25,11 +25,12 @@ pub struct LayerId(pub i32);
 pub struct Layer {
     free_layer_gpu_resources_tx: Sender<LayerId>,
 
-    tiles: HashMap<TileCoord, Pixmap>,
     /// The color returned for any tile that has not yet been allocated.
     pub default_color: Color,
     /// Dimensions of the layer. Should always be identical to the dimensions of the canvas.
     dimensions: DimensionsPxNonzero,
+
+    tiles: HashMap<TileCoord, Pixmap>,
     pub dirty: bool,
     dirty_tiles: HashSet<TileCoord>,
 
@@ -72,9 +73,9 @@ impl Layer {
 
         let created_layer = Self {
             free_layer_gpu_resources_tx: canvas_gpu.layers().free_layer_gpu_resources_tx(),
-            tiles,
             default_color: uninitialized_color,
             dimensions,
+            tiles,
             dirty: false,
             dirty_tiles: HashSet::new(),
             id,
@@ -281,6 +282,14 @@ impl Layer {
             .resize_layer(self.id, new_dimensions, &self.buffer_as_bytes());
     }
 
+    fn drop_tiles_in_rect(&mut self, rect_min: TileCoord, rect_max: TileCoord) {
+        for x in rect_min.x..=rect_max.x {
+            for y in rect_min.y..=rect_max.y {
+                self.tiles.remove(&TileCoord { x, y });
+            }
+        }
+    }
+
     /// Composites tiles from a layer above this one onto this layer.
     /// Does not remove the tiles from the layer above.
     pub fn composite_from_layer_above(&mut self, layer_above: &Layer) {
@@ -310,14 +319,6 @@ impl Layer {
         }
 
         self.tiles.clear();
-    }
-
-    fn drop_tiles_in_rect(&mut self, rect_min: TileCoord, rect_max: TileCoord) {
-        for x in rect_min.x..=rect_max.x {
-            for y in rect_min.y..=rect_max.y {
-                self.tiles.remove(&TileCoord { x, y });
-            }
-        }
     }
 
     /// In one axis, clears a tile starting at the specified coordinate within the tile and
