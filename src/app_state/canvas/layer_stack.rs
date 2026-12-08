@@ -76,6 +76,15 @@ impl LayerStack {
             .and_then(|selected_layer_id| self.get_layer_with_idx(selected_layer_id))
     }
 
+    #[allow(dead_code)]
+    pub fn selected_layer(&self) -> Option<&Layer> {
+        self.selected_id.and_then(|selected_layer_id| {
+            self.layers
+                .iter()
+                .find(|layer| *layer.id() == selected_layer_id)
+        })
+    }
+
     pub fn selected_layer_mut(&mut self) -> Option<&mut Layer> {
         self.selected_id.and_then(|selected_layer_id| {
             self.layers

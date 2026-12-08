@@ -18,7 +18,6 @@ use top_panel::TopPanel;
 #[allow(clippy::struct_field_names)]
 pub struct Display {
     top_panel: TopPanel,
-    right_panel: RightPanel,
     canvas_panel: CanvasPanel,
 }
 
@@ -26,7 +25,6 @@ impl Display {
     pub fn new(egui_ctx: egui::Context, app_state: &AppState) -> Self {
         Self {
             top_panel: TopPanel::new(app_state),
-            right_panel: RightPanel::new(),
             canvas_panel: CanvasPanel::new(egui_ctx),
         }
     }
@@ -41,7 +39,7 @@ impl Display {
         MenuBarPanel::draw(ui, app_state, canvas_gpu, action_request_flags);
         self.top_panel.draw(ui, app_state, canvas_gpu);
         LeftPanel::draw(ui, app_state);
-        self.right_panel.draw(ui, app_state, canvas_gpu);
+        RightPanel::draw(ui, app_state, canvas_gpu);
         self.canvas_panel.draw(ui, app_state);
     }
 

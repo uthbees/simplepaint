@@ -29,11 +29,6 @@ pub struct AppState {
     prev_selected_tool: Tool,
     pub tool_settings: ToolSettings,
 
-    last_canvas_drag_pos: Option<CanvasPos>,
-    /// Previous positions that are part of the stroke currently being drawn, for applicable
-    /// types of strokes (e.g. line, curve).
-    in_progress_stroke_positions: Vec<CanvasPos>,
-
     recent_colors: VecDeque<Option<Rgba>>,
     pub palette_colors: [Rgba; 10],
 
@@ -41,6 +36,12 @@ pub struct AppState {
     pub canvas_view: CanvasView,
 
     pub image_file_path: Option<String>,
+
+    pub editing_selected_layer_name: bool,
+    last_canvas_drag_pos: Option<CanvasPos>,
+    /// Previous positions that are part of the stroke currently being drawn, for applicable
+    /// types of strokes (e.g. line, curve).
+    in_progress_stroke_positions: Vec<CanvasPos>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -114,8 +115,6 @@ impl AppState {
                 background_color: Rgba::WHITE,
                 shape_fill_mode: ShapeFillMode::None,
             },
-            last_canvas_drag_pos: None,
-            in_progress_stroke_positions: vec![],
             recent_colors,
             palette_colors: [
                 Rgba::BLACK,
@@ -132,6 +131,9 @@ impl AppState {
             canvas: Canvas::new(canvas_gpu, canvas_dimensions),
             canvas_view: CanvasView::new(),
             image_file_path: None,
+            editing_selected_layer_name: false,
+            last_canvas_drag_pos: None,
+            in_progress_stroke_positions: vec![],
         }
     }
 

@@ -10,26 +10,17 @@ use egui::{
 use egui_dnd::{DragAxis, dnd};
 use egui_material_icons::icons;
 
-pub struct RightPanel {
-    is_editing_selected_layer_name: bool,
-}
+pub struct RightPanel {}
 
 impl RightPanel {
-    pub fn new() -> Self {
-        Self {
-            is_editing_selected_layer_name: false,
-        }
-    }
-
     /// Draws the right-hand side panel containing layer controls.
-    pub fn draw(&mut self, ui: &mut Ui, app_state: &mut AppState, canvas_gpu: &mut CanvasGpu) {
+    pub fn draw(ui: &mut Ui, app_state: &mut AppState, canvas_gpu: &mut CanvasGpu) {
         Panel::right("right_panel")
             .exact_size(275.0)
             .resizable(false)
             .show(ui, |ui| {
                 Self::draw_layer_panel_header(ui, app_state, canvas_gpu);
-                self.draw_layer_buttons_panel(ui, app_state, canvas_gpu);
-                self.draw_layer_widgets(ui, app_state, canvas_gpu);
+                Self::draw_layer_widgets(ui, app_state, canvas_gpu);
             });
     }
 
@@ -49,132 +40,7 @@ impl RightPanel {
         ui.separator();
     }
 
-    fn draw_layer_buttons_panel(
-        &mut self,
-        ui: &mut Ui,
-        app_state: &mut AppState,
-        canvas_gpu: &mut CanvasGpu,
-    ) {
-        let selected_layer = app_state.canvas.layer_stack().selected_layer_with_idx();
-        let layer_count = app_state.canvas.layer_stack().layers().len();
-        let top_layer_selected = selected_layer.is_some_and(|(index, _)| index == 0);
-        let bottom_layer_selected =
-            selected_layer.is_some_and(|(index, _)| index == layer_count - 1);
-
-        let mut command: Option<LayerContextMenuCommand> = None;
-
-        Panel::bottom("layer_buttons_panel")
-            .frame(
-                egui::Frame::side_top_panel(ui.style()).inner_margin(Margin {
-                    left: 0,
-                    right: 0,
-                    top: 6,
-                    bottom: 4,
-                }),
-            )
-            .show(ui, |ui| {
-                ui.spacing_mut().button_padding = Vec2 { x: 8.0, y: 2.0 };
-                ui.columns(6, |columns| {
-                    columns[0].vertical_centered(|ui| {
-                        let response = ui.add_enabled(
-                            selected_layer.is_some(),
-                            Button::new(RichText::new(icons::ICON_CONTENT_COPY).size(20.0)),
-                        );
-
-                        if response.clicked() {
-                            command = Some(LayerContextMenuCommand::Duplicate);
-                        }
-                        response.on_hover_text("Duplicate selected layer");
-                    });
-                    columns[1].vertical_centered(|ui| {
-                        let response = ui.add_enabled(
-                            selected_layer.is_some() && !top_layer_selected,
-                            Button::new(RichText::new(icons::ICON_MERGE).size(20.0)),
-                        );
-
-                        if response.clicked() {
-                            command = Some(LayerContextMenuCommand::MergeUp);
-                        }
-                        response.on_hover_text("Merge selected layer into layer above");
-                    });
-                    columns[2].vertical_centered(|ui| {
-                        ui.style_mut().visuals.override_text_color =
-                            Some(egui::Color32::TRANSPARENT);
-
-                        let response = ui.add_enabled(
-                            selected_layer.is_some() && !bottom_layer_selected,
-                            Button::new(RichText::new(icons::ICON_MERGE).size(20.0)),
-                        );
-
-                        Self::draw_upside_down_merge_icon(
-                            ui,
-                            response.rect,
-                            &response,
-                            FontId::proportional(20.0),
-                        );
-
-                        if response.clicked() {
-                            command = Some(LayerContextMenuCommand::MergeDown);
-                        }
-                        response.on_hover_text("Merge selected layer into layer below");
-                    });
-                    columns[3].vertical_centered(|ui| {
-                        let response = ui.add_enabled(
-                            selected_layer.is_some() && !top_layer_selected,
-                            Button::new(RichText::new(icons::ICON_NORTH).size(20.0)),
-                        );
-
-                        if response.clicked() {
-                            command = Some(LayerContextMenuCommand::MoveUp);
-                        }
-                        response.on_hover_text("Move selected layer up");
-                    });
-                    columns[4].vertical_centered(|ui| {
-                        let response = ui.add_enabled(
-                            selected_layer.is_some() && !bottom_layer_selected,
-                            Button::new(RichText::new(icons::ICON_SOUTH).size(20.0)),
-                        );
-
-                        if response.clicked() {
-                            command = Some(LayerContextMenuCommand::MoveDown);
-                        }
-                        response.on_hover_text("Move selected layer down");
-                    });
-                    columns[5].vertical_centered(|ui| {
-                        let response = ui.add_enabled(
-                            selected_layer.is_some(),
-                            Button::new(RichText::new(icons::ICON_DRIVE_FILE_RENAME).size(20.0)),
-                        );
-
-                        if response.clicked() {
-                            command = Some(LayerContextMenuCommand::Rename);
-                        }
-                        response.on_hover_text("Rename selected layer");
-                    });
-                });
-            });
-
-        if let Some(command) = command {
-            let selected_layer_id = selected_layer
-                .expect("All buttons should be disabled if no layer is selected")
-                .1
-                .id();
-
-            self.handle_layer_widget_context_menu_command(
-                app_state,
-                canvas_gpu,
-                &command,
-                *selected_layer_id,
-            );
-        }
-    }
-
-    fn draw_layer_widgets(
-        &mut self,
-        ui: &mut Ui,
-        app_state: &mut AppState,
-        canvas_gpu: &mut CanvasGpu,
-    ) {
+    fn draw_layer_widgets(ui: &mut Ui, app_state: &mut AppState, canvas_gpu: &mut CanvasGpu) {
         let layer_count = app_state.canvas.layer_stack().layers().len();
         let prev_selected_layer_id = app_state
             .canvas
@@ -188,6 +54,8 @@ impl RightPanel {
             let mut new_selected_layer_id = prev_selected_layer_id;
             let mut interactable_hovered = false;
             let mut context_menu_command: Option<(LayerContextMenuCommand, LayerId)> = None;
+
+            let editing_selected_layer_name = &mut app_state.editing_selected_layer_name;
 
             let response = dnd(ui, ui.make_persistent_id("layer_controls_dnd"))
                 .with_drag_axis(DragAxis::Vertical)
@@ -206,8 +74,9 @@ impl RightPanel {
                                 let layer_selected = prev_selected_layer_id
                                     .is_some_and(|selected_id| selected_id == layer_id);
 
-                                let result = self.draw_single_layer_widget(
+                                let result = Self::draw_single_layer_widget(
                                     ui,
+                                    editing_selected_layer_name,
                                     layer,
                                     &LayerMetadata {
                                         is_top_layer: layer_index == 0,
@@ -249,7 +118,7 @@ impl RightPanel {
             }
 
             if let Some((command, layer_id)) = context_menu_command {
-                self.handle_layer_widget_context_menu_command(
+                Self::handle_layer_widget_context_menu_command(
                     app_state, canvas_gpu, &command, layer_id,
                 );
             }
@@ -266,8 +135,8 @@ impl RightPanel {
     }
 
     fn draw_single_layer_widget(
-        &mut self,
         ui: &mut Ui,
+        editing_selected_layer_name: &mut bool,
         layer: &mut Layer,
         layer_metadata: &LayerMetadata,
         layer_gpu_resources: Option<&LayerResources>,
@@ -327,14 +196,13 @@ impl RightPanel {
                             delete_response.on_hover_text("Delete layer");
 
                             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                if self.is_editing_selected_layer_name && layer_metadata.is_selected
-                                {
+                                if *editing_selected_layer_name && layer_metadata.is_selected {
                                     let response = ui.add(
                                         egui::TextEdit::singleline(&mut layer.name)
                                             .margin(Margin::symmetric(4, 4)),
                                     );
                                     if response.lost_focus() {
-                                        self.is_editing_selected_layer_name = false;
+                                        *editing_selected_layer_name = false;
                                     } else {
                                         response.request_focus();
                                     }
@@ -363,7 +231,7 @@ impl RightPanel {
                                         result.selected = true;
                                     }
                                     if response.double_clicked() {
-                                        self.is_editing_selected_layer_name = true;
+                                        *editing_selected_layer_name = true;
                                     }
                                     if response.hovered() {
                                         result.interactable_hovered = true;
@@ -462,7 +330,6 @@ impl RightPanel {
     }
 
     fn handle_layer_widget_context_menu_command(
-        &mut self,
         app_state: &mut AppState,
         canvas_gpu: &mut CanvasGpu,
         command: &LayerContextMenuCommand,
@@ -486,7 +353,7 @@ impl RightPanel {
             }
             LayerContextMenuCommand::Rename => {
                 layer_stack.set_selected_layer(layer_id);
-                self.is_editing_selected_layer_name = true;
+                app_state.editing_selected_layer_name = true;
                 Ok(())
             }
         };

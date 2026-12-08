@@ -1,12 +1,12 @@
 use crate::ActionRequestFlags;
 use crate::app_state::canvas::layer::{TILE_SIZE, TileCoord};
-use crate::app_state::canvas::{Canvas, LayerInitialPixels};
+use crate::app_state::canvas::{Canvas, LayerInitialPixels, MoveLayerDirection};
 use crate::app_state::{AppState, MAX_CANVAS_HEIGHT, MAX_CANVAS_WIDTH};
 use crate::gpu::CanvasGpu;
 use crate::utils::Utils;
 use crate::utils::dimensions::DimensionsPxNonzero;
 use arboard::Clipboard;
-use egui::{MenuBar, Panel, Ui};
+use egui::{Button, MenuBar, Panel, Ui};
 use image::{DynamicImage, GenericImageView, ImageBuffer, RgbaImage, imageops};
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -27,6 +27,7 @@ impl MenuBarPanel {
             MenuBar::new().ui(ui, |ui| {
                 Self::draw_file_menu(ui, app_state, canvas_gpu, action_request_flags);
                 Self::draw_edit_menu(ui, app_state, canvas_gpu);
+                Self::draw_layer_menu(ui, app_state, canvas_gpu);
             });
         });
     }
@@ -78,6 +79,91 @@ impl MenuBarPanel {
                     Self::get_image_from_clipboard_or_display_error(app_state, canvas_gpu)
             {
                 Self::add_layer_from_image(app_state, canvas_gpu, &image);
+            }
+        });
+    }
+
+    fn draw_layer_menu(ui: &mut Ui, app_state: &mut AppState, canvas_gpu: &mut CanvasGpu) {
+        let selected_layer_info = app_state
+            .canvas
+            .layer_stack()
+            .selected_layer_with_idx()
+            .map(|(index, layer)| (index, *layer.id()));
+        let selected_is_top = selected_layer_info.is_some_and(|(index, _)| index == 0);
+        let selected_is_bottom = selected_layer_info
+            .is_some_and(|(index, _)| index == app_state.canvas.layer_stack().layers().len() - 1);
+
+        ui.menu_button("Layer", |ui| {
+            let response = ui.add_enabled(selected_layer_info.is_some(), Button::new("Duplicate"));
+            if response.clicked()
+                && let Some((_, id)) = selected_layer_info
+                && let Err(error) = app_state
+                    .canvas
+                    .layer_stack_mut()
+                    .duplicate_layer(canvas_gpu, id)
+            {
+                eprintln!("Failed to duplicate layer: {error}");
+            }
+
+            let response = ui.add_enabled(
+                selected_layer_info.is_some() && !selected_is_top,
+                Button::new("Merge up"),
+            );
+            if response.clicked()
+                && let Some((_, id)) = selected_layer_info
+                && let Err(error) = app_state
+                    .canvas
+                    .layer_stack_mut()
+                    .merge_layer_to_adjacent(id, &MoveLayerDirection::Up)
+            {
+                eprintln!("Failed to merge layer up: {error}");
+            }
+
+            let response = ui.add_enabled(
+                selected_layer_info.is_some() && !selected_is_bottom,
+                Button::new("Merge down"),
+            );
+            if response.clicked()
+                && let Some((_, id)) = selected_layer_info
+                && let Err(error) = app_state
+                    .canvas
+                    .layer_stack_mut()
+                    .merge_layer_to_adjacent(id, &MoveLayerDirection::Down)
+            {
+                eprintln!("Failed to merge layer down: {error}");
+            }
+
+            let response = ui.add_enabled(
+                selected_layer_info.is_some() && !selected_is_top,
+                Button::new("Move up"),
+            );
+            if response.clicked()
+                && let Some((_, id)) = selected_layer_info
+                && let Err(error) = app_state
+                    .canvas
+                    .layer_stack_mut()
+                    .move_layer(id, &MoveLayerDirection::Up)
+            {
+                eprintln!("Failed to move layer up: {error}");
+            }
+
+            let response = ui.add_enabled(
+                selected_layer_info.is_some() && !selected_is_bottom,
+                Button::new("Move down"),
+            );
+            if response.clicked()
+                && let Some((_, id)) = selected_layer_info
+                && let Err(error) = app_state
+                    .canvas
+                    .layer_stack_mut()
+                    .move_layer(id, &MoveLayerDirection::Down)
+            {
+                eprintln!("Failed to move layer down: {error}");
+            }
+
+            let response = ui.add_enabled(selected_layer_info.is_some(), Button::new("Rename"));
+            if response.clicked() && selected_layer_info.is_some() {
+                app_state.editing_selected_layer_name = true;
             }
         });
     }
