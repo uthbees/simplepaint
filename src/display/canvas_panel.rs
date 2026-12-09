@@ -403,7 +403,7 @@ impl CanvasPanel {
         match stroke_positions.len() {
             0 | 1 | 3 => unreachable!(),
             2 => {
-                let snapped_end_pos = if shift_key_down {
+                let snapped_end_pos = if shift_key_down && any_mouse_down {
                     Self::snap_line_to_octant(stroke_positions[0], stroke_positions[1])
                 } else {
                     stroke_positions[1]
