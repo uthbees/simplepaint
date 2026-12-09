@@ -395,7 +395,12 @@ impl LayerStack {
         let [r, g, b, a] = egui::Color32::from(raw_color).to_srgba_unmultiplied();
         let fill_color_px = PixmapPx::from_tiny_skia_color(Color::from_rgba8(r, g, b, a));
 
-        let runs_to_fill = FloodScanner::scan(selected_layer, start_pos, 0, canvas_dimensions);
+        let runs_to_fill = FloodScanner::scan(
+            selected_layer,
+            start_pos,
+            tool_settings.fill_tolerance,
+            canvas_dimensions,
+        );
 
         for run in runs_to_fill {
             let mut segment_first_x = run.first_x;

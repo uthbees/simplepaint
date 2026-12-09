@@ -3,6 +3,7 @@ use crate::app_state::canvas::canvas_pos::CanvasPos;
 use crate::gpu::CanvasGpu;
 use crate::utils::dimensions::DimensionsPxNonzero;
 use egui::{Rgba, Vec2};
+use egui_material_icons::{MaterialIcon, icons};
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::slice::Iter;
@@ -44,7 +45,7 @@ pub struct AppState {
     in_progress_stroke_positions: Vec<CanvasPos>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Tool {
     Paintbrush,
     Eraser,
@@ -57,19 +58,67 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub fn iter_with_labels() -> Iter<'static, (Tool, &'static str)> {
-        static TOOLS: [(Tool, &str); 8] = [
-            (Tool::Paintbrush, "Paintbrush"),
-            (Tool::Eraser, "Eraser"),
-            (Tool::ColorPicker, "ColorPicker"),
-            (Tool::PaintBucket, "PaintBucket"),
-            (Tool::Line, "Line"),
-            (Tool::Curve, "Curve"),
-            (Tool::Rectangle, "Rectangle"),
-            (Tool::Ellipse, "Ellipse"),
+    pub fn iter_with_labels() -> Iter<'static, ToolWithLabels> {
+        static TOOLS: [ToolWithLabels; 8] = [
+            ToolWithLabels {
+                tool: Tool::Paintbrush,
+                short_label: "Brush",
+                full_label: "Paintbrush",
+                icon: icons::ICON_BRUSH,
+            },
+            ToolWithLabels {
+                tool: Tool::Eraser,
+                short_label: "Eraser",
+                full_label: "Eraser",
+                icon: icons::ICON_INK_ERASER,
+            },
+            ToolWithLabels {
+                tool: Tool::ColorPicker,
+                short_label: "Picker",
+                full_label: "Color Picker",
+                icon: icons::ICON_COLORIZE,
+            },
+            ToolWithLabels {
+                tool: Tool::PaintBucket,
+                short_label: "Fill",
+                full_label: "Bucket Fill",
+                icon: icons::ICON_FORMAT_COLOR_FILL,
+            },
+            ToolWithLabels {
+                tool: Tool::Line,
+                short_label: "Line",
+                full_label: "Line",
+                icon: icons::ICON_DIAGONAL_LINE,
+            },
+            ToolWithLabels {
+                tool: Tool::Curve,
+                short_label: "Curve",
+                full_label: "Curve",
+                icon: icons::ICON_LINE_CURVE,
+            },
+            ToolWithLabels {
+                tool: Tool::Rectangle,
+                short_label: "Rect",
+                full_label: "Rectangle",
+                icon: icons::ICON_RECTANGLE,
+            },
+            ToolWithLabels {
+                tool: Tool::Ellipse,
+                short_label: "Ellipse",
+                full_label: "Ellipse",
+                icon: icons::ICON_CIRCLE,
+            },
         ];
         TOOLS.iter()
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ToolWithLabels {
+    pub tool: Tool,
+    pub short_label: &'static str,
+    pub full_label: &'static str,
+    pub icon: MaterialIcon,
 }
 
 /// Settings that affect the usage of tools.
@@ -80,10 +129,11 @@ pub struct ToolSettings {
     pub foreground_color: Rgba,
     pub background_color: Rgba,
 
+    pub fill_tolerance: u8,
     pub shape_fill_mode: ShapeFillMode,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ShapeFillMode {
     None,
     Foreground,
@@ -113,6 +163,7 @@ impl AppState {
                 stroke_width: NonZeroU32::new(3).expect("3 != 0"),
                 foreground_color: Rgba::BLACK,
                 background_color: Rgba::WHITE,
+                fill_tolerance: 0,
                 shape_fill_mode: ShapeFillMode::None,
             },
             recent_colors,
