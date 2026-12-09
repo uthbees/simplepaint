@@ -147,12 +147,34 @@ impl CanvasPanel {
         }) || response.drag_started()
             || self.tool_settings_on_last_draw != Some(app_state.tool_settings);
 
-        // The curve tool involves multiple clicks for one tool use.
-        if response.drag_stopped()
-            && (app_state.selected_tool() != Tool::Curve
-                || app_state.in_progress_stroke_positions().len() == 3)
-        {
-            app_state.commit_in_progress_strokes();
+        if response.drag_stopped() {
+            let in_progress_position_count = app_state.in_progress_stroke_positions().len();
+
+            // The curve tool involves multiple clicks for one tool use.
+            let curve_in_progress = app_state.selected_tool() == Tool::Curve
+                && in_progress_position_count > 0
+                && in_progress_position_count < 3;
+
+            if curve_in_progress {
+                if let Some(last_canvas_drag_pos) = app_state.last_canvas_drag_pos() {
+                    let mut pos_to_save = last_canvas_drag_pos;
+
+                    if in_progress_position_count == 1 {
+                        let shift_down =
+                            ui.input(|i| i.key_down(Key::ShiftLeft) || i.key_down(Key::ShiftRight));
+                        if shift_down {
+                            pos_to_save = Self::snap_line_to_octant(
+                                app_state.in_progress_stroke_positions()[0],
+                                last_canvas_drag_pos,
+                            );
+                        }
+                    }
+
+                    app_state.push_in_progress_stroke_position(pos_to_save);
+                }
+            } else {
+                app_state.commit_in_progress_strokes();
+            }
         } else if response.dragged() || redraw_for_same_coords_needed {
             Self::handle_dragged(
                 ui,
@@ -214,13 +236,16 @@ impl CanvasPanel {
         dragging_on_canvas: bool,
         redraw_for_same_coords_needed: bool,
     ) {
-        if let (Some(cursor_pos), secondary_mouse_down, shift_key_down) = ui.input(|i| {
-            (
-                i.pointer.interact_pos(),
-                i.pointer.secondary_down(),
-                i.keys_down.contains(&Key::ShiftLeft) || i.keys_down.contains(&Key::ShiftRight),
-            )
-        }) {
+        if let (Some(cursor_pos), any_mouse_down, secondary_mouse_down, shift_key_down) =
+            ui.input(|i| {
+                (
+                    i.pointer.interact_pos(),
+                    i.pointer.any_down(),
+                    i.pointer.secondary_down(),
+                    i.keys_down.contains(&Key::ShiftLeft) || i.keys_down.contains(&Key::ShiftRight),
+                )
+            })
+        {
             let interact_canvas_pos = if dragging_on_canvas {
                 let relative_pos = cursor_pos - canvas_response.rect.min;
                 CanvasPos::from_panel_pos(relative_pos, canvas_response.rect, app_state)
@@ -240,9 +265,9 @@ impl CanvasPanel {
                 let selected_tool = app_state.selected_tool();
                 let handler_params = ToolHandlerParams {
                     app_state,
-                    canvas_response,
                     interact_canvas_pos,
                     shift_key_down,
+                    any_mouse_down,
                     secondary_mouse_down,
                 };
 
@@ -347,55 +372,47 @@ impl CanvasPanel {
     fn handle_curve_tool(params: ToolHandlerParams) {
         let ToolHandlerParams {
             app_state,
-            canvas_response,
             interact_canvas_pos,
             shift_key_down,
+            any_mouse_down,
             secondary_mouse_down,
         } = params;
 
-        if canvas_response.drag_started() {
-            app_state.push_in_progress_stroke_position(
-                app_state
-                    .last_canvas_drag_pos()
-                    .unwrap_or(interact_canvas_pos),
-            );
+        if app_state.in_progress_stroke_positions().is_empty() {
+            app_state.push_in_progress_stroke_position(interact_canvas_pos);
         }
         app_state.canvas.staging_layer_mut().clear();
 
-        let in_progress_stroke_positions = app_state.in_progress_stroke_positions().clone();
+        let mut stroke_positions = app_state.in_progress_stroke_positions().clone();
+        if any_mouse_down {
+            stroke_positions.push(interact_canvas_pos);
+        }
+        if stroke_positions.len() == 3 {
+            stroke_positions.push(interact_canvas_pos);
+        }
 
-        match in_progress_stroke_positions.len() {
-            0 => unreachable!(),
-            1 => {
-                let end_pos = if shift_key_down {
-                    Self::snap_line_to_octant(in_progress_stroke_positions[0], interact_canvas_pos)
+        match stroke_positions.len() {
+            0 | 1 | 3 => unreachable!(),
+            2 => {
+                let snapped_end_pos = if shift_key_down {
+                    Self::snap_line_to_octant(stroke_positions[0], stroke_positions[1])
                 } else {
-                    interact_canvas_pos
+                    stroke_positions[1]
                 };
 
                 app_state.canvas.staging_layer_mut().stroke_line(
-                    in_progress_stroke_positions[0],
-                    end_pos,
-                    &app_state.tool_settings,
-                    secondary_mouse_down,
-                );
-            }
-            2 => {
-                app_state.canvas.staging_layer_mut().stroke_curve(
-                    in_progress_stroke_positions[0],
-                    interact_canvas_pos,
-                    interact_canvas_pos,
-                    in_progress_stroke_positions[1],
+                    stroke_positions[0],
+                    snapped_end_pos,
                     &app_state.tool_settings,
                     secondary_mouse_down,
                 );
             }
             _ => {
                 app_state.canvas.staging_layer_mut().stroke_curve(
-                    in_progress_stroke_positions[0],
-                    in_progress_stroke_positions[2],
-                    interact_canvas_pos,
-                    in_progress_stroke_positions[1],
+                    stroke_positions[0],
+                    stroke_positions[2],
+                    stroke_positions[3],
+                    stroke_positions[1],
                     &app_state.tool_settings,
                     secondary_mouse_down,
                 );
@@ -470,8 +487,8 @@ impl CanvasPanel {
 
 struct ToolHandlerParams<'a> {
     app_state: &'a mut AppState,
-    canvas_response: &'a Response,
     interact_canvas_pos: CanvasPos,
     shift_key_down: bool,
+    any_mouse_down: bool,
     secondary_mouse_down: bool,
 }

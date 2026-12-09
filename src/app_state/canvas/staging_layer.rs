@@ -80,20 +80,59 @@ impl StagingLayer {
         let (end_2_x, end_2_y) = Self::center_coords_in_pixel(end_2);
 
         let mut pb = PathBuilder::new();
-        pb.move_to(end_1_x, end_1_y);
-        pb.cubic_to(
-            end_2_x,
-            end_2_y,
-            control_1_x,
-            control_1_y,
-            control_2_x,
-            control_2_y,
-        );
+
+        // Workaround for what seems to be a bug in tiny-skia handling the degenerate case of
+        // all four points being in a line: if the two control points are both directly behind
+        // the start point (colinearly), they get ignored and the resulting line is drawn only
+        // between the start and end points.
+        // This does not happen symmetrically for the end point, so if the two controls are both in
+        // the area where they might cause this bug to occur, we just swap the start and the end.
+        if Self::controls_behind_start(
+            (end_1_x, end_1_y),
+            (control_1_x, control_1_y),
+            (control_2_x, control_2_y),
+            (end_2_x, end_2_y),
+        ) {
+            pb.move_to(end_2_x, end_2_y);
+            pb.cubic_to(
+                control_1_x,
+                control_1_y,
+                control_2_x,
+                control_2_y,
+                end_1_x,
+                end_1_y,
+            );
+        } else {
+            pb.move_to(end_1_x, end_1_y);
+            pb.cubic_to(
+                control_1_x,
+                control_1_y,
+                control_2_x,
+                control_2_y,
+                end_2_x,
+                end_2_y,
+            );
+        }
         let Some(path) = pb.finish() else {
             return;
         };
 
         self.stroke_path(path, tool_settings, use_bg_color, false);
+    }
+
+    /// True if both control points project onto the chord on the far side of `end_1`
+    /// (opposite from `end_2`). Cheap and conservative: it doesn't check colinearity,
+    /// so it also fires on ordinary curves, where swapping the ends is harmless.
+    fn controls_behind_start(
+        end_1: (f32, f32),
+        control_1: (f32, f32),
+        control_2: (f32, f32),
+        end_2: (f32, f32),
+    ) -> bool {
+        let (dx, dy) = (end_2.0 - end_1.0, end_2.1 - end_1.1);
+        let projection_1 = (control_1.0 - end_1.0) * dx + (control_1.1 - end_1.1) * dy;
+        let projection_2 = (control_2.0 - end_1.0) * dx + (control_2.1 - end_1.1) * dy;
+        projection_1 < 0.0 && projection_2 < 0.0
     }
 
     pub fn stroke_shape(
