@@ -255,14 +255,23 @@ impl CanvasPanel {
                 return;
             };
 
-            // Ignore repeated drag events over the same pixel.
-            let skip_stroke = !redraw_for_same_coords_needed
-                && app_state
-                    .last_canvas_drag_pos()
-                    .is_some_and(|last_drag_pos| last_drag_pos == interact_canvas_pos);
+            let selected_tool = app_state.selected_tool();
+
+            // Ignore repeated drag events over the same pixel, and skip everything
+            // if the selected layer is disabled when using a tool that that matters for.
+            let skip_because_layer_disabled = selected_tool != Tool::ColorPicker
+                && !app_state
+                    .canvas
+                    .layer_stack()
+                    .selected_layer()
+                    .is_some_and(|layer| layer.enabled);
+            let skip_stroke = skip_because_layer_disabled
+                || (!redraw_for_same_coords_needed
+                    && app_state
+                        .last_canvas_drag_pos()
+                        .is_some_and(|last_drag_pos| last_drag_pos == interact_canvas_pos));
 
             if !skip_stroke {
-                let selected_tool = app_state.selected_tool();
                 let handler_params = ToolHandlerParams {
                     app_state,
                     interact_canvas_pos,
