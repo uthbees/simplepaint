@@ -12,6 +12,7 @@ pub struct CanvasPanel {
     canvas_view_texture_id: Option<egui::TextureId>,
     scrollbars: CanvasPanelScrollbars,
     tool_settings_on_last_draw: Option<ToolSettings>,
+    tool_on_last_draw: Option<Tool>,
 }
 
 struct CanvasPanelScrollbars {
@@ -29,6 +30,7 @@ impl CanvasPanel {
                 vertical: Scrollbar::new(ScrollbarAxis::Vertical),
             },
             tool_settings_on_last_draw: None,
+            tool_on_last_draw: None,
         }
     }
 
@@ -147,6 +149,13 @@ impl CanvasPanel {
         }) || response.drag_started()
             || self.tool_settings_on_last_draw != Some(app_state.tool_settings);
 
+        if self
+            .tool_on_last_draw
+            .is_some_and(|last_tool| last_tool != app_state.selected_tool())
+        {
+            app_state.commit_in_progress_strokes();
+        }
+
         if response.drag_stopped() {
             let in_progress_position_count = app_state.in_progress_stroke_positions().len();
 
@@ -186,6 +195,7 @@ impl CanvasPanel {
         }
 
         self.tool_settings_on_last_draw = Some(app_state.tool_settings);
+        self.tool_on_last_draw = Some(app_state.selected_tool());
     }
 
     fn handle_scrolled(&mut self, ui: &Ui, app_state: &mut AppState, response: &Response) {
